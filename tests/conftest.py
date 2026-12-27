@@ -1,4 +1,5 @@
 import io
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,7 @@ class FakeDriver:
     def __init__(self, app="Notes", elements=()):
         self.app, self.elements, self.calls, self.secure = app, list(elements), [], ""
         self.color, self.changes, self.selection = 0, True, None
-        self.field = None
+        self.field, self.takes_text, self.marked = None, True, False
 
     def _print(self):
         return sight.fingerprint(Image.new("RGB", (64, 40), (self.color,) * 3))
@@ -40,10 +41,19 @@ class FakeDriver:
         if self.changes:
             self.color = (self.color + 40) % 250
 
-    def click(self, x, y, button="left", count=1): self._did("click", round(x), round(y), button, count)
+    def click(self, x, y, button="left", count=1):
+        self._did("click", round(x), round(y), button, count)
+        self.marked = count == 3
+
     def drag(self, *a): self._did("drag", *a)
     def scroll(self, x, y, direction, amount): self._did("scroll", direction)
-    def type_text(self, text): self._did("type", text)
+
+    def type_text(self, text):
+        self._did("type", text)
+        if self.field is not None and self.takes_text:
+            self.field = replace(self.field, value=text if self.marked else self.field.value + text)
+            self.marked = False
+
     def press(self, keys): self._did("press", *keys)
 
     def open_app(self, name):

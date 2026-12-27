@@ -9,7 +9,7 @@ nav button.on{background:#0a66d8;color:#fff}main{flex:1;padding:26px 40px}h1{fon
 const S={"Wi-Fi":["Wi-Fi","Ask to join networks"],"Bluetooth":["Bluetooth"],"Notifications":["Show previews","Allow when locked"],"Sound":["Play sound on startup","Play feedback when volume is changed"],"Appearance":["Dark mode","Tint window background"],"Displays":["True Tone","Night Shift","Automatically adjust brightness"],"Battery":["Low power mode","Optimised charging"],"Keyboard":["Adjust keyboard brightness","Press globe key for emoji"]};
 window.state={};const nav=document.querySelector('nav'),main=document.querySelector('main');
 Object.entries(S).forEach(([n,rows],i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(n);nav.append(b);
-const s=document.createElement('section');s.dataset.n=n;s.innerHTML=`<h1>${n}</h1>`+rows.map(r=>`<div class=row><span>${r}</span><button class=sw role=switch aria-label="${r}"></button></div>`).join('');main.append(s)});
-document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{b.classList.toggle('on');state[b.ariaLabel]=b.classList.contains('on')});
+const s=document.createElement('section');s.dataset.n=n;s.innerHTML=`<h1>${n}</h1>`+rows.map(r=>`<div class=row><span>${r}</span><button class=sw role=switch aria-checked=false aria-label="${r}"></button></div>`).join('');main.append(s)});
+document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{b.classList.toggle('on');b.ariaChecked=state[b.ariaLabel]=b.classList.contains('on')});
 function show(n){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.textContent===n));document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.dataset.n===n))}show('Wi-Fi');
 </script>

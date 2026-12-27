@@ -17,11 +17,13 @@ W, H = 1280, 800
 _WHICH = "button,input,textarea,select,a,[role=row],[role=switch],[contenteditable]"
 _ELEMENTS = """() => [...document.querySelectorAll('""" + _WHICH + """')].map(e => {
   const r = e.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > innerHeight) return null;
-  const role = e.getAttribute('role') || {INPUT:'text field',TEXTAREA:'text area',A:'link'}[e.tagName] || 'button';
+  const role = e.getAttribute('role') || (e.type === 'checkbox' ? 'checkbox' :
+               {INPUT:'text field',TEXTAREA:'text area',A:'link'}[e.tagName] || 'button');
+  const on = ['checkbox', 'switch'].includes(role) ? e.checked || e.ariaChecked === 'true' ? 'on' : 'off' : null;
   // As macOS reports a title you can edit in place: no name, only what it says.
   if (e.isContentEditable) return {role: 'text area', label: '', value: e.textContent.trim(), x: r.x, y: r.y, w: r.width,
                                    h: r.height, focused: e === document.activeElement, secure: false};
-  return {role, label: e.ariaLabel || e.textContent.trim() || e.placeholder || '', value: e.value || '',
+  return {role, label: e.ariaLabel || e.textContent.trim() || e.placeholder || '', value: on || e.value || '',
           x: r.x, y: r.y, w: r.width, h: r.height, focused: e === document.activeElement, secure: e.type === 'password'};
 }).filter(Boolean)"""
 

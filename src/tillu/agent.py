@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import apps, longtext, prompt, quick, safety, sight, video, web
+from . import apps, longtext, prompt, quick, safety, sight, switches, video, web
 from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse
 from .config import Config
 from .driver import UI, Driver, Element, Frame
@@ -92,6 +92,11 @@ def _under(x: float, y: float, elements: list[Element], name: str = "") -> Eleme
     """The control at this point: the one of that name, or else the smallest."""
     there = [e for e in elements if e.rect.contains(x, y)]
     return min(there, key=lambda e: (_name(e) != name, e.rect.w * e.rect.h), default=None)
+
+
+def _bare(text: str) -> str:
+    """Letters and digits only, because apps turn quotes into curly ones and break lines."""
+    return re.sub(r"\W+", "", text).lower()
 
 
 class Agent:
@@ -275,7 +280,7 @@ class Agent:
 
     def _act(self, task: str, steps: list[str]) -> Result:
         last_key, repeats, still = None, 0, False
-        errors, looked = 0, False
+        errors, looked, checked = 0, False, False
         told: set[str] = set()  # what the model has been told is done already
         notes: list[str] = []
         task, texts = longtext.take_out(task, self.request)
@@ -300,11 +305,18 @@ class Agent:
             talks = action.kind in {"done", "ask"}  # to the user, who knows no placeholders
             action.text = longtext.put_back(action.text, [longtext.brief(t) for t in texts] if talks else texts)
             if action.kind == "done":
+                # The screenshot is seconds old, and a switch can be slow, so one that looks wrong is read again.
+                wrong = switches.wrong(task, frame.elements) and switches.wrong(task, self.driver.controls(quick=True))
+                shows = [f"macOS shows “{e.label}” as {e.value}." for e in wrong]
+                if shows and not checked:
+                    checked = True
+                    notes = [f"{' '.join(shows)} If the task asks for the other state, change it before you use done."]
+                    continue
                 self.last = None
                 want = video.wanted(self.request)
                 if want and self._player().lacks(want) and (watched := self._watch(want, steps)):
                     return watched  # the model took a paused video for one that plays
-                return Result(True, action.text or "Done.", steps)
+                return Result(True, " ".join([action.text or "Done.", *shows]), steps)
             if action.kind == "ask":
                 answer = self.ui.ask(action.text)
                 self._check()
@@ -452,11 +464,33 @@ class Agent:
             d.type_text(text)
         elif replace:
             d.press(["delete"])
+        shows = self._shows_instead(text, x, y)  # before Return, which may send the text or leave the field
         if enter:
             time.sleep(0.05)
             d.press(["enter"])
-        self._typed = (a.text.strip(), x, y)
+        # When nothing arrived, the same text may be typed again.
+        self._typed = None if shows and _bare(shows) == _bare(holds) else (a.text.strip(), x, y)
+        if shows:
+            return f"{a.describe()}, but the field says “{' '.join(shows.split())[-60:]}”"
         return f"Changed “{old[:60]}” to “{text}”" if old else None
+
+    def _shows_instead(self, text: str, x: float, y: float) -> str:
+        """What the field says when the text just typed is not in it, or "" when it is there or cannot be read."""
+        before, same = "", 0
+        for _ in range(20):  # an app takes a moment to catch up
+            field = self.driver.focus()
+            if field is None or field.secure or not field.value.strip() or not field.rect.contains(x, y):
+                return ""
+            if _bare(text) in _bare(field.value):
+                return ""
+            same = same + 1 if field.value == before else 0
+            if same == 4:
+                break
+            before = field.value
+            if self._cancel.wait(0.1):
+                self._sent = True  # the text is typed, so "continue" must not type it again
+                raise Cancelled
+        return field.value.strip()
 
     def _new_line(self, app: str) -> None:
         """Start a new line, except where Return runs a command or sends a message."""
