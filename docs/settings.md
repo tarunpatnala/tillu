@@ -13,6 +13,7 @@ accurate = true          # write requests down with Parakeet as well as Whisper.
 whisper_model = "small.en"
 language = "en"          # for other languages, also set whisper_model = "small"
 words = []               # names you say often, such as ["Doomsday", "Priya Sharma"]
+quieter = true           # turn the Mac's sound down to a quarter while it listens to a request
 speak = false            # read answers aloud
 keep_logs = 14           # days to keep the logs of your requests. 0 keeps them all
 max_edge = 1280          # longest side of the screenshot. 960 is faster, 1600 reads small text better

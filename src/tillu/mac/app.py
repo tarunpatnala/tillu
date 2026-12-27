@@ -35,6 +35,7 @@ from . import capture, permissions
 from .driver import MacDriver
 from .overlay import Overlay, Panels
 from .restart import reopen
+from .sound import Quieter
 from .tap import EventTap
 
 log = logging.getLogger("tillu")
@@ -101,6 +102,7 @@ class TilluApp(NSObject):
         self.updater = update.Updater()
         self.speech = None
         self.listener = None
+        self.sound = Quieter()
         self.cut_in = False  # a task was stopped by the name, before Whisper confirmed it
         self.grace_until = 0.0  # ignore the mouse for a moment after an answer
         return self
@@ -138,6 +140,7 @@ class TilluApp(NSObject):
             self.set_listening(True)
 
     def applicationWillTerminate_(self, _note):
+        self.sound.up(wait=True)
         self.driver.close()
 
     @objc.python_method
@@ -287,6 +290,7 @@ class TilluApp(NSObject):
             self.mic.remove(self.listener.hear)
             self.listener.stop()
             self.listener = None
+            self.sound.up()
         if on:
             self.listener = Listener(Detector(), lambda: AppHelper.callAfter(self.woken), self.request_heard,
                                      self.cfg.sensitivity)
@@ -295,7 +299,14 @@ class TilluApp(NSObject):
 
     @objc.python_method
     def no_microphone(self, why: str):
+        self.sound.up()
         self.overlay.caption(f"No microphone, so I can't hear you. I'll keep trying. ({why})", 8)
+
+    @objc.python_method
+    def get_ready(self):
+        """You are about to say something."""
+        if self.cfg.quieter:
+            self.sound.down()
 
     @objc.python_method
     def woken(self):
@@ -303,6 +314,7 @@ class TilluApp(NSObject):
         if self.recording or locked():
             self.listener.forget()
             return
+        self.get_ready()
         if self.panels.card is not None:
             return  # only "stop" counts here, see `named`
         self.hush()
@@ -321,9 +333,11 @@ class TilluApp(NSObject):
             except Exception as e:
                 log.warning("speech: %s", e)
                 request = None
+            self.sound.settle()  # the request may be about the volume
             AppHelper.callAfter(self.named, request)
 
         if not self.recording:
+            self.sound.up()
             threading.Thread(target=work, daemon=True).start()
 
     @objc.python_method
@@ -365,6 +379,7 @@ class TilluApp(NSObject):
                 return  # approve with the mouse, never by voice: anything playing aloud could say "do it"
             if self.listener is not None:
                 self.listener.paused = True
+            self.get_ready()
             self.recorder.start()
             self.recording = True
             self.overlay.cover(self.current_bounds())
@@ -372,6 +387,7 @@ class TilluApp(NSObject):
         elif self.recording:
             self.recording = False
             audio = self.recorder.stop()
+            self.sound.up()
             if self.listener is not None:
                 self.listener.paused = False
             self.overlay.listen(None)
@@ -396,6 +412,7 @@ class TilluApp(NSObject):
         except Exception as e:
             AppHelper.callAfter(self.overlay.caption, f"Could not transcribe that: {e}", 8)
             return
+        self.sound.settle()
         AppHelper.callAfter(self.heard, text)
 
     @objc.python_method
@@ -442,6 +459,7 @@ class TilluApp(NSObject):
 
     @objc.python_method
     def work(self, text: str) -> Result | None:
+        self.sound.up(wait=True)  # before the task, which may set the volume itself, and never after it began
         try:
             return self.agent.run(text)
         except Exception as e:
@@ -467,6 +485,8 @@ class TilluApp(NSObject):
     @objc.python_method
     def stop(self, why: str, listening: bool = False):
         self.hush()
+        if not listening:
+            self.sound.up()
         self.agent.stop(why, listening)
         self.panels.close_card(False)
         self.panels.close_bar(None)
@@ -482,6 +502,7 @@ class TilluApp(NSObject):
             return True
         if self.overlay.timer is not None and not self.ui.waiting and self.panels.bar is None:
             AppHelper.callAfter(self.hush)
+            AppHelper.callAfter(self.sound.up)
             AppHelper.callAfter(self.overlay.hide)
         return False
 

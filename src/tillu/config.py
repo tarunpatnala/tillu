@@ -48,6 +48,8 @@ class Config:
     language: str = "en"
     # Names you say often, spelled as you want them: people, films, places, notes.
     words: list[str] = field(default_factory=list)
+    # Turn the Mac's sound down while you speak to it, so that a video does not end up in the request.
+    quieter: bool = True
     speak: bool = False
     # Days to keep the logs of your requests. 0 keeps them all.
     keep_logs: int = 14

@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 from conftest import FakeDriver, FakeModel
 from PIL import Image
+from test_sound import Speaker
 
 from tillu.driver import Rect
 from tillu.llm import Cancelled
@@ -97,15 +98,17 @@ def mac(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "Detector", MagicMock())
     monkeypatch.setattr(app, "Mic", MagicMock())
     monkeypatch.setattr(app, "locked", lambda: False)
+    speaker, quieter = Speaker(60), app.Quieter
+    monkeypatch.setattr(app, "Quieter", lambda: quieter(speaker.get, speaker.put))
     driver = FakeDriver()
     driver.new_task, driver.display = lambda: None, (1, Rect(0, 0, 1440, 900))
     driver.task_over, driver.close = MagicMock(), MagicMock()
     monkeypatch.setattr(app, "MacDriver", lambda cfg: driver)
 
-    def start(*replies):
+    def start(*replies, **settings):
         from tillu.config import Config
 
-        a = app.TilluApp.alloc().initWithConfig_(Config())
+        a = app.TilluApp.alloc().initWithConfig_(Config(**settings))
         a.applicationDidFinishLaunching_(None)
         a.agent.llm, a.agent.settle = FakeModel(*replies), 0.2
         a.recorder = MagicMock(stop=lambda: np.zeros(16000, "float32"))
@@ -122,7 +125,7 @@ def mac(monkeypatch, tmp_path):
             time.sleep(0.01)
         raise AssertionError("timed out")
 
-    return types.SimpleNamespace(start=start, pump=pump, driver=driver)
+    return types.SimpleNamespace(start=start, pump=pump, driver=driver, speaker=speaker)
 
 
 def click(target):
@@ -285,6 +288,74 @@ def test_nothing_starts_on_a_locked_mac(mac, monkeypatch):
     a.listener = MagicMock()
     a.woken()
     assert a.listener.forget.called and a.overlay.level_source is None
+
+
+def test_the_sound_is_back_before_the_task_and_stays_as_the_task_leaves_it(mac):
+    a = mac.start()
+    mac.speaker.slow, found = 0.15, []
+
+    def run(text):  # such as "turn the volume up"
+        found.append((text, mac.speaker.level))
+        mac.speaker.level = 90
+        a.ui.finished("Done.", True)
+
+    a.agent.run = run
+    a.transcriber = MagicMock(request=lambda audio: "by name", text=lambda audio: "by key")
+    a.woken()
+    mac.pump(lambda: mac.speaker.level == 15)
+    a.request_heard(np.zeros(16000, "float32"))
+    mac.pump(lambda: found and not a.busy)
+    mac.speaker.level = 60
+    a.hotkey("press")
+    mac.pump(lambda: mac.speaker.level == 15)
+    a.hotkey("release")
+    mac.pump(lambda: len(found) == 2 and not a.busy)
+    a.hotkey("press")
+    a.submit("while it goes down")
+    mac.pump(lambda: len(found) == 3 and not a.busy)
+    assert found == [("by name", 60), ("by key", 60), ("while it goes down", 90)]
+    time.sleep(0.5)
+    assert mac.speaker.level == 90
+
+
+def test_the_sound_is_back_before_an_answer_reaches_a_waiting_task(mac):
+    a = mac.start()
+    mac.speaker.slow, found = 0.15, []
+    a.transcriber = MagicMock(request=lambda audio: "by name", text=lambda audio: "by key")
+    a.heard = lambda text: found.append((text, mac.speaker.level))
+    a.woken()
+    mac.pump(lambda: mac.speaker.level == 15)
+    a.request_heard(np.zeros(16000, "float32"))
+    mac.pump(lambda: found)
+    a.hotkey("press")
+    mac.pump(lambda: mac.speaker.level == 15)
+    a.hotkey("release")
+    mac.pump(lambda: len(found) == 2)
+    assert found == [("by name", 60), ("by key", 60)]
+
+
+@pytest.mark.parametrize("ends", [
+    lambda a: a.stop("Stopped."), lambda a: a.applicationWillTerminate_(None), lambda a: a.set_listening(False),
+    lambda a: a.no_microphone("unplugged"), lambda a: a.escape(), lambda a: (a.hotkey("press"), a.hotkey("tap")),
+])
+def test_the_sound_comes_back_however_the_listening_ends(mac, ends):
+    a = mac.start()
+    a.woken()
+    mac.pump(lambda: mac.speaker.level == 15)
+    ends(a)
+    mac.pump(lambda: mac.speaker.level == 60)
+
+
+def test_the_sound_stays_when_there_is_no_need(mac, monkeypatch):
+    a = mac.start(quieter=False)
+    a.woken()
+    a.hotkey("press")
+    a.hotkey("tap")
+    a = mac.start()
+    monkeypatch.setattr(sys.modules["tillu.mac.app"], "locked", lambda: True)
+    a.woken()
+    a.sound.settle()
+    assert mac.speaker.set == []
 
 
 def test_takeover_rules(mac):
