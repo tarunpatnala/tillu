@@ -152,12 +152,16 @@ class Recorder:
 
 
 class Transcriber:
-    """`once` is for speech in a language it doesn't know, which can make it repeat itself and try again for a minute."""
+    """Speech that it can't make out can make Whisper repeat itself, and it then tries again five times, for up to a minute.
+
+    What it makes up in the later tries is no better, so it gets one more. With `once`, for a language it doesn't know, none.
+    """
 
     def __init__(self, model: str, language: str, download: bool = False, words: list[str] | None = None,
                  once: bool = False):
         self.name, self.language, self.download = model, language, download
-        self.limits = {"temperature": 0.0, "max_new_tokens": 100} if once else {}
+        # 200 tokens are more than anyone says in the 30 seconds it takes at a time.
+        self.limits = {"temperature": 0.0 if once else (0.0, 0.4), "max_new_tokens": 100 if once else 200}
         self.words = ", ".join(words) + "." if words else ""
         self._model = None
         self._lock = threading.Lock()

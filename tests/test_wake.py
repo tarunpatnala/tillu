@@ -11,7 +11,7 @@ from conftest import FakeDriver, FakeModel, FakeUI
 
 from tillu.agent import Agent
 from tillu.config import Config
-from tillu.voice import Mic, Recorder, Speech, choose, reworded
+from tillu.voice import Mic, Recorder, Speech, Transcriber, choose, reworded
 from tillu.wake import RATE, Detector, Listener, after_name
 
 
@@ -312,3 +312,17 @@ def test_a_full_stop_that_nobody_said_is_left_out(monkeypatch, wrote, text):
     assert s.text(BLOCK) == text
     s.scribe = None
     assert s.request(BLOCK) == text
+
+
+@pytest.mark.parametrize("once, tries, most", [(False, 2, 200), (True, 1, 100)])
+def test_whisper_does_not_try_for_a_minute(once, tries, most):
+    t = Transcriber("small.en", "en", once=once)
+    t._model = MagicMock()
+    t._model.transcribe.return_value = [], None
+    t.text(np.full(16000, 0.1, "float32"))
+    asked = t._model.transcribe.call_args.kwargs
+    assert np.size(asked["temperature"]) == tries and asked["max_new_tokens"] == most
+
+
+def test_a_request_that_whisper_only_repeats_asks_for_nothing():
+    assert after_name("Tillu, good morning. " * 30) == ""
