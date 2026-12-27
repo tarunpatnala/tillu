@@ -12,12 +12,14 @@ from collections.abc import Callable
 log = logging.getLogger("tillu")
 
 LONGEST = 60.0  # it comes back after this long, whatever happened to the request
+SLOW = 3.0  # seconds for one question. A Mac that is busy with a model can need more than one
+PATIENCE = 6.0  # seconds to keep trying to put it back before the task starts anyway
 
 
 def _tell(line: str) -> str:
     """Setting the volume this way needs no permission. One that hangs is given up, so that a request never waits long."""
     try:
-        return subprocess.run(["/usr/bin/osascript", "-e", line], capture_output=True, text=True, timeout=1).stdout
+        return subprocess.run(["/usr/bin/osascript", "-e", line], capture_output=True, text=True, timeout=SLOW).stdout
     except (OSError, subprocess.SubprocessError) as e:
         log.debug("volume: %s", e)
         return ""
@@ -40,7 +42,7 @@ class Quieter:
     def __init__(self, get: Callable[[], tuple[int | None, bool]] = volume, put: Callable[[int, bool], None] = set_volume):
         self.get, self.put = get, put
         self._turn: object | None = None  # why it should be low now, or None
-        self._was: tuple[int, int] | None = None  # the volume before, and the one it was given
+        self._was: tuple[int, int | None] | None = None  # the volume before, and the one it was given if macOS said
         self._lock = threading.Lock()
 
     def down(self) -> None:
@@ -67,12 +69,16 @@ class Quieter:
             if self._turn is not None and self._was is None:
                 level, muted = self.get()
                 if level and not muted and self._turn is not None:  # a tap of the talk key is over by now
-                    self.put(low := max(1, round(level / 4)), False)
-                    self._was = level, self.get()[0] or low  # a device has steps, so it may be near what was asked
+                    self.put(max(1, round(level / 4)), False)
+                    given = self.get()[0]  # a device has steps, so it may only be near what was asked
+                    self._was = (level, given) if given != level else None
             elif self._turn is None and self._was is not None:
-                (before, given), self._was = self._was, None
-                for _ in range(2):  # the second time only looks, unless the first did not work
+                before, given = self._was
+                began = time.monotonic()
+                while time.monotonic() - began < PATIENCE:
                     level, muted = self.get()
-                    if level not in (given, None):
-                        break  # it is back, or you changed it meanwhile
+                    low = level is None or (level <= before / 2 if given is None else level == given)
+                    if not low:  # it is seen to be back, or you changed it meanwhile
+                        self._was = None
+                        break
                     self.put(before, muted)

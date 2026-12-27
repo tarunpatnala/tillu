@@ -139,3 +139,49 @@ def test_a_mac_that_does_not_answer_holds_nothing_up(monkeypatch):
     q.down()
     q.up(wait=True)
     assert sound.volume() == (None, False)
+
+
+def test_a_busy_mac_gets_its_sound_back_in_the_end(monkeypatch):
+    speaker = Speaker(60)
+    q = lowered(speaker)
+    answers = iter([(None, False), (15, False), (None, False)])  # too slow to say, or to do it, for a while
+    monkeypatch.setattr(q, "get", lambda: next(answers, None) or speaker.get())
+    does = iter([False, False, True])
+    monkeypatch.setattr(q, "put", lambda *a: next(does, True) and speaker.put(*a))
+    q.up(wait=True)
+    assert speaker.level == 60 and q._was is None
+
+
+def test_a_sound_that_would_not_come_back_is_tried_again_later(monkeypatch):
+    monkeypatch.setattr(sound, "PATIENCE", 0.1)
+    speaker = Speaker(60)
+    q = lowered(speaker)
+    q.put, put = lambda *_: None, q.put
+    q.up(wait=True)
+    assert speaker.level == 15 and q._was
+    q.put = put
+    q.up(wait=True)
+    assert speaker.level == 60
+    speaker.level = 30  # yours now
+    q.up(wait=True)
+    assert speaker.level == 30
+
+
+def test_a_volume_that_cannot_go_lower_takes_no_time():
+    speaker = Speaker(3)
+    speaker.put = lambda *_: None
+    began = time.monotonic()
+    lowered(speaker).up(wait=True)
+    assert time.monotonic() - began < 1
+
+
+def test_a_mac_that_does_not_say_how_low_it_is_gets_its_sound_back(monkeypatch):
+    speaker = Speaker(58)
+    answers = iter([(58, False), (None, False)])  # asked for 14, and with steps of 3 it is at 12
+    q = Quieter(lambda: next(answers, None) or speaker.get(), speaker.put)
+    q.down()
+    q.settle()
+    assert speaker.level == 12
+    began = time.monotonic()
+    q.up(wait=True)
+    assert speaker.level == 57 and time.monotonic() - began < 1

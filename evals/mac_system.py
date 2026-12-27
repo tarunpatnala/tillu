@@ -66,6 +66,11 @@ def sh(*command):
     return subprocess.run(command, capture_output=True, text=True, timeout=30).stdout.strip()
 
 
+def level():
+    """The volume. A busy Mac can need a few tries to tell."""
+    return next((now for _ in range(10) if (now := volume()[0]) is not None), -1)
+
+
 cfg = config.load()
 driver = MacDriver(cfg)
 agent = Agent(driver, NoModel(), UI(), cfg, config.LOG_DIR)
@@ -88,13 +93,13 @@ def _():
     if started[0] is None:
         return True, "no volume here"
     agent.run("Set the volume to 60")
-    before, quieter = volume()[0], Quieter()
+    before, quieter = level(), Quieter()
     began = time.monotonic()
     quieter.down()
     quieter.settle()
-    low, took = volume()[0], time.monotonic() - began
+    took, low = time.monotonic() - began, level()
     quieter.up(wait=True)
-    after = volume()[0]
+    after = level()
     return low < before / 2 and abs(after - before) <= 2, f"{before} to {low} in {took:.1f} s, and back to {after}"
 
 
