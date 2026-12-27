@@ -11,6 +11,7 @@ you. It runs entirely on your own Mac with open models: no account, no API key, 
 | "Tillu, change the title to Today in Obsidian" | Goes to Obsidian and renames the note |
 | "Tillu, type see you at five" | Types it where the cursor is |
 | "Tillu, add buy milk to this note" | Types it on a new line at the end |
+| "Tillu, turn the volume down" | Does it at once. Also mute, next song, brightness, dark mode, screenshot, lock |
 | "Tillu, where do I change the battery settings?" | Points at the place and explains. Questions never click |
 | "Tillu, stop" | Stops whatever it is doing |
 

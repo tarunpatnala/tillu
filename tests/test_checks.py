@@ -105,12 +105,13 @@ DARK, SHIFT, SHOWS = click("Dark mode", 920, 120), click("Night Shift", 920, 220
 
 
 def test_a_switch_that_is_not_on_yet_is_told_once():
-    r, d, _, m, _ = run("Turn on dark mode", [done("It is on."), DARK, done("It is on.")], driver=Settings())
+    r, d, _, m, _ = run("Turn on the Dark mode switch", [done("It is on."), DARK, done("It is on.")], driver=Settings())
     assert r.ok and r.text == "It is on." and d.on["Dark mode"] and SHOWS in m.prompts[1]
 
 
 def test_a_model_that_insists_is_believed_but_the_answer_says_what_the_switch_shows():
-    r, d, _, m, _ = run("Turn on dark mode", [DARK, done("It is on."), done("It is on.")], driver=Settings(works=False))
+    r, d, _, m, _ = run("Turn on the Dark mode switch", [DARK, done("It is on."), done("It is on.")],
+                        driver=Settings(works=False))
     assert r.ok and r.text == f"It is on. {SHOWS}" and len(m.prompts) == 3
 
 
@@ -124,7 +125,7 @@ def test_a_switch_that_is_right_needs_no_second_look():
 def test_a_switch_that_was_only_slow_is_not_mentioned():
     d = Settings()
     d.controls = lambda quick=False: Settings(**{"Dark mode": True}).elements
-    r, _, _, m, _ = run("Turn on dark mode", [done("It is on.")], driver=d)
+    r, _, _, m, _ = run("Turn on the Dark mode switch", [done("It is on.")], driver=d)
     assert r.text == "It is on." and len(m.prompts) == 1
 
 

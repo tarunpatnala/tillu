@@ -292,6 +292,8 @@ class Agent:
             steps.append(self._perform(Action("open_app", text=name), frame))
 
     def _quick(self, request: str, action: Action) -> Result:
+        if action.kind == "system":
+            return self._system(action)
         frame = self.driver.frame()
         if action.kind == "quit_app" and not action.text:  # "quit this app"
             action.text = frame.app
@@ -305,6 +307,16 @@ class Agent:
                 return self._act(request, steps)
             return Result(False, str(e))
         return Result(not done.startswith("Not done"), done, [done])
+
+    def _system(self, a: Action) -> Result:
+        """Volume, music, lock and the like. They touch no app, so there is no screen to look at and nothing to approve."""
+        self.ui.status("" if a.text == "screenshot" else a.describe())  # a caption would be in the picture
+        self._check()
+        try:
+            done = self.driver.system(a.text)
+        except LookupError as e:
+            return Result(False, f"{e}.")
+        return Result(True, done, [done])
 
     def _dictate(self, request: str) -> Result | None:
         """Type the user's own words where the cursor is. None when it asks for more or no text field has the cursor."""

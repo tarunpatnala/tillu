@@ -77,6 +77,7 @@ class Driver(Protocol):
     def quit_app(self, name: str) -> str: ...  # returns what came of it, raises LookupError when there is no such app
     def apps(self) -> dict[str, Path]: ...  # what is installed
     def open_url(self, url: str, browser: str = "") -> None: ...
+    def system(self, what: str) -> str: ...  # volume, music, lock: returns what came of it, raises LookupError if it can't
     def focus(self) -> Element | None: ...  # the text field the keyboard goes to, or None when it is not known to be one
     def selected(self) -> str | None: ...  # the text selected now, or None when that cannot be told
     def typing_blocked(self) -> str: ...  # why typing is not allowed right now, or ""

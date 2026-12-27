@@ -177,3 +177,67 @@ def test_words_that_change_a_task_are_not_typed_as_they_are():
     agent.driver.field = BOX
     assert agent.run("type cats").ok and ("type", "cats") not in agent.driver.calls
     assert model.prompts[1] == '"press one and then two", then "type cats"'
+
+
+@pytest.mark.parametrize("said,what", [
+    ("Turn the volume up.", "volume up"), ("turn up the music a bit", "volume up"), ("make it a little louder", "volume up"),
+    ("Turn it up", "volume up"), ("quieter", "volume down"), ("lower the volume", "volume down"),
+    ("Set the volume to 30 percent", "volume 30"), ("turn it down to 5%", "volume 5"), ("volume 100", "volume 100"),
+    ("set the volume to thirty", "volume 30"), ("turn the volume up to a hundred percent", "volume 100"),
+    ("Mute", "mute"), ("mute the video", "mute"), ("turn off the sound", "mute"), ("Unmute my Mac", "unmute"),
+    ("Next song", "next track"), ("skip this track", "next track"), ("play the previous song", "previous track"),
+    ("Pause the music", "play or pause"), ("play music", "play or pause"), ("stop this song", "play or pause"),
+    ("turn the brightness up", "brightness up"), ("dim the screen", "brightness down"),
+    ("Lock the screen", "lock"), ("Lock my Mac please", "lock"), ("Can you take a screenshot?", "screenshot"),
+    ("Turn on dark mode", "dark on"), ("switch to dark mode", "dark on"), ("turn dark mode off", "dark off"),
+    ("switch to light mode", "dark off"),
+])
+def test_what_macos_does_by_itself_needs_no_model(said, what):
+    a = quick.match(said)
+    assert (a.kind, a.text) == ("system", what) and a.describe()
+    r, d, ui, model, agent = run(said, [])
+    assert r.ok and r.text == f"Did {what}." and d.calls == [("system", what)]
+    assert ui.questions == [] and model.prompts == [] and agent.makes_sense(said) == 2
+
+
+@pytest.mark.parametrize("said", [
+    "set the volume to 30 in Spotify", "set the volume to 130", "set it to 30", "turn the volume up by 10", "turn it off",
+    "mute the microphone", "mute this tab", "mute this conversation", "mute notifications", "turn the heating up",
+    "play the song", "play the next video", "pause", "play my music video", "make it brighter", "lock the door",
+    "lock this note", "take a screenshot of this window", "take a screenshot and send it to Sam",
+    "turn on dark mode in Obsidian", "turn on the Dark mode switch", "turn up the keyboard brightness",
+])
+def test_these_are_about_something_else(said):
+    assert quick.match(said) is None
+
+
+def test_a_video_and_a_website_come_before_the_music_and_the_mac():
+    from test_video import Player
+
+    d = Player(playing=True)
+    assert run("Pause the video", [], driver=d)[0].ok and d.history == [("playing", False)]
+    _, d, _, model, _ = run("Open YouTube and turn on dark mode", [done()])
+    assert d.calls == [("open_url", "https://www.youtube.com")] and "Task: turn on dark mode\n" in model.prompts[0]
+
+
+def test_the_model_cannot_ask_for_what_only_you_may():
+    reply = {"thought": "t", "action": "system", "text": "lock"}
+    r, d, _, model, _ = run("tidy up this screen for me", [reply] * 3)
+    assert not r.ok and d.calls == [] and "unknown action" in model.prompts[1]
+
+
+def test_what_cannot_be_done_is_said():
+    d = FakeDriver()
+    d.system = lambda what: (_ for _ in ()).throw(LookupError("macOS cannot mute this sound output"))
+    r, *_ = run("mute", [], driver=d)
+    assert not r.ok and r.text == "macOS cannot mute this sound output."
+
+
+def test_no_caption_is_in_the_way_of_a_screenshot():
+    class Watcher(FakeUI):
+        def status(self, text): seen.append(text)
+
+    seen = []
+    run("take a screenshot", [], ui=Watcher())
+    run("mute", [], ui=Watcher())
+    assert seen == ["", "Mute the sound"]

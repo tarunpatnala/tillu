@@ -18,6 +18,39 @@ _COMBOS = {
     "close all windows": "cmd+alt+w", "full screen": "ctrl+cmd+f", "hide this app": "cmd+h",
     "press enter": "enter", "press return": "enter", "press escape": "esc", "minimise": "cmd+m", "minimize": "cmd+m",
 }
+_FILLERS = re.compile(r"\b(?:the|my|a bit|a little|a|another) ")  # gone before these are compared
+_SOUND = "(?:volume|sound|music|audio)"
+_MAC = "(?:mac|macbook|computer|laptop)"
+_HEARD = rf"(?:it|(?:(?:this|that) )?(?:{_SOUND}|song|video|trailer|film|movie|clip|show|episode)|{_MAC})"
+_LEVELS = {"zero": 0, "ten": 10, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "half": 50, "sixty": 60,
+           "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100, "one hundred": 100, "full": 100, "max": 100,
+           "maximum": 100}
+_LEVEL = re.compile(
+    rf"(?:(?:set|turn|put|change|bring|raise|increase|lower|reduce)(?: up| down)? {_SOUND}(?: up| down)? (?:to|at)"
+    rf"|turn it (?:up|down) to|volume(?: to| at)?) (?P<level>100|\d{{1,2}}|{_any(_LEVELS)})(?: ?%| percent)?")
+# What macOS does without an app: (what the driver is asked for, what you see, how it is said).
+_SYSTEM = [(what, shown, re.compile(said)) for what, shown, said in (
+    ("volume up", "Turn the volume up", rf"(?:(?:turn|bring) )?{_SOUND} up|(?:turn|bring) up {_SOUND}|turn it up"
+     rf"|(?:raise|increase) {_SOUND}|(?:make (?:it|{_SOUND}) )?louder"),
+    ("volume down", "Turn the volume down", rf"(?:(?:turn|bring) )?{_SOUND} down|(?:turn|bring) down {_SOUND}|turn it down"
+     rf"|(?:lower|reduce|decrease) {_SOUND}|(?:make (?:it|{_SOUND}) )?quieter"),
+    ("mute", "Mute the sound", rf"mute(?: {_HEARD})?|turn off (?:sound|audio)|turn (?:sound|audio) off"),
+    ("unmute", "Unmute the sound", rf"unmute(?: {_HEARD})?|turn on (?:sound|audio)|turn (?:sound|audio)(?: back)? on"),
+    ("next track", "Next track", r"(?:(?:play|skip to|go to) )?next (?:song|track)|skip (?:this )?(?:song|track)"),
+    ("previous track", "Previous track", r"(?:(?:play|skip back to|go back to|go to) )?previous (?:song|track)"),
+    ("play or pause", "Play or pause the music",
+     r"(?:play|start|pause|stop|resume|unpause) music|(?:pause|stop|resume|unpause) (?:this )?(?:song|track)"),
+    ("brightness up", "Make the screen brighter", r"(?:turn )?(?:screen )?brightness up"
+     r"|(?:turn up|raise|increase) (?:screen )?brightness|make screen brighter|brighten screen"),
+    ("brightness down", "Make the screen darker", r"(?:turn )?(?:screen )?brightness down"
+     r"|(?:turn down|lower|reduce|decrease) (?:screen )?brightness|make screen (?:darker|dimmer)|dim screen"),
+    ("lock", "Lock the screen", rf"lock (?:this )?(?:screen|{_MAC})"),
+    ("screenshot", "Take a screenshot", r"(?:(?:take|make|grab) )?screen ?shot(?: of (?:(?:whole|entire|full) )?screen)?"),
+    ("dark on", "Turn on dark mode", r"(?:turn|switch) (?:on dark mode|dark mode on|off light mode)"
+     r"|(?:enable|use|switch to|go to) dark mode"),
+    ("dark off", "Turn off dark mode", r"(?:turn|switch) (?:off dark mode|dark mode off|on light mode)|disable dark mode"
+     r"|(?:enable|use|switch to|go to) light mode"),
+)]
 _NOT_APPS = re.compile(r"\b(and|then|tabs?|windows?|files?|folders?|menu|link|page|this|that|it|all|everything|document"
                        r"|note|popup|pop-up|dialog|sidebar)\b")
 _POLITE = re.compile(r"^(?:(?:ok|okay|hey|please|can you|could you)[ ,]+)+|[ ,]+please$")
@@ -107,10 +140,20 @@ def dictated(text: str) -> Action | None:
     return Action("type", text=words, enter=bool(m["enter"]), here=True)
 
 
+def _system(t: str) -> Action | None:
+    plain = _FILLERS.sub("", t + " ").strip()
+    if m := _LEVEL.fullmatch(plain):
+        level = _LEVELS.get(m["level"], m["level"])
+        return Action("system", text=f"volume {level}", shown=f"Set the volume to {level}%")
+    return next((Action("system", text=what, shown=shown) for what, shown, said in _SYSTEM if said.fullmatch(plain)), None)
+
+
 def match(text: str) -> Action | None:
     t = normalise(text)
     if t in _COMBOS:
         return Action("press", keys=tuple(parse_combo(_COMBOS[t])))
+    if a := _system(t):
+        return a
     if m := re.fullmatch(r"scroll (up|down|left|right)", t):
         return Action("scroll", x=500, y=500, direction=m[1])
     if m := _ADDRESS.fullmatch(t):

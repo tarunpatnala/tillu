@@ -11,7 +11,7 @@ import AppKit
 from .. import apps, sight, video
 from ..config import Config
 from ..driver import Element, Frame, Rect
-from . import ax, capture
+from . import ax, capture, system
 from .events import Input
 
 
@@ -166,6 +166,9 @@ class MacDriver:
         subprocess.run(["/usr/bin/open", *app, url], check=True, timeout=15)
         time.sleep(0.8)
         self._follow()
+
+    def system(self, what: str) -> str:
+        return system.run(what, self.input)
 
     def typing_blocked(self) -> str:
         return "a password field is active, and I never type in those" if ax.password_field_active() else ""

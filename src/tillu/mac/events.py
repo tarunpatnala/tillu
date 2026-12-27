@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 import Quartz as Q
+from AppKit import NSEvent
 
 from ..keys import CODES, MODIFIERS
 
@@ -86,6 +87,13 @@ class Input:
             for m in reversed(mods):
                 flags &= ~_FLAGS[m]
                 self._key(CODES[m], False, flags)
+
+    def special(self, key: int) -> None:
+        """Press a key for sound, music or brightness. macOS has these as system events and not as keys."""
+        event = NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_
+        for state in (0xA00, 0xB00):  # down, up
+            # 14 is NSSystemDefined, and its subtype 8 is for these keys.
+            self._post(event(14, (0, 0), state, 0, 0, None, 8, (key << 16) | state, -1).CGEvent(), state)
 
     def _key(self, code: int, down: bool, flags: int) -> None:
         self._post(Q.CGEventCreateKeyboardEvent(self.source, code, down), flags)

@@ -18,7 +18,8 @@ from tillu.llm import Ollama  # noqa: E402
 NOTE = ("Call the plumber about the kitchen tap.\nBook the train to Leeds for Thursday morning.\n"
         "Finish the slides for the team meeting.")
 TASKS = {
-    "toggle": ("settings.html", "Settings", "Turn on dark mode", lambda s, r, ui: s == {"Dark mode": True}),
+    "toggle": ("settings.html", "Settings", "Turn on the Dark mode switch",
+               lambda s, r, ui: s == {"Dark mode": True}),
     "two-step": ("settings.html", "Settings", "Turn on Night Shift and Low power mode",
                  lambda s, r, ui: s == {"Night Shift": True, "Low power mode": True}),
     "read": ("mail.html", "Mail", "What was the error code in the build email?", lambda s, r, ui: "E1417" in r.text),

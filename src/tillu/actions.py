@@ -68,7 +68,7 @@ class Action:
     browser: str = ""  # for open_url: "" is the usual one
     keys: tuple[str, ...] = ()
     direction: str = "down"
-    shown: str = ""  # said in place of a web address that Tillu made up itself
+    shown: str = ""  # what it does, for a web address that Tillu made up itself and for "system"
 
     @property
     def points(self) -> bool:
@@ -85,6 +85,7 @@ class Action:
             "press": "Press " + "+".join(self.keys), "scroll": f"Scroll {self.direction}", "drag": f"Drag {t}",
             "open_app": f"Open {self.text}", "quit_app": f"Quit {self.text or 'this app'}",
             "open_url": self.shown or f"Open {self.text}", "wait": "Wait",
+            "system": self.shown,  # only `quick.match` makes these, so the model cannot
             "ask": self.text, "done": self.text,
         }[k]
 

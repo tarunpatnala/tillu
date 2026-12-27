@@ -108,6 +108,9 @@ class BrowserDriver:
     def open_url(self, url, browser=""):
         self.log.append(("open_url", url))
 
+    def system(self, what):
+        raise LookupError(f"a browser window has no {what}")
+
     def typing_blocked(self):
         return ""
 

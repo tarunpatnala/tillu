@@ -74,6 +74,10 @@ class FakeDriver:
     def open_url(self, url, browser=""): self._did("open_url", url, *([browser] if browser else []))
     def typing_blocked(self): return self.secure
 
+    def system(self, what):
+        self._did("system", what)
+        return f"Did {what}."
+
 
 class FakeModel:
     model = "fake"
