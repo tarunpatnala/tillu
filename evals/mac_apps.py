@@ -28,7 +28,7 @@ from tillu.mac.driver import MacDriver
 from tillu.voice import Speech
 from tillu.wake import HINT, after_name
 
-faulthandler.dump_traceback_later(480, exit=True)  # print a traceback if it hangs
+faulthandler.dump_traceback_later(720, exit=True)  # print a traceback if it hangs. The model is slow on a cloud Mac
 out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
 real = "--model" in sys.argv

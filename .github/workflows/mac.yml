@@ -12,7 +12,7 @@ permissions:
 jobs:
   mac:
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
       - name: Install, with the 4B screen model
@@ -30,6 +30,7 @@ jobs:
         if: always()
         timeout-minutes: 4
         run: |
+          set -o pipefail
           pkill -x Tillu || true
           defaults write -g NSAutomaticSpellingCorrectionEnabled -bool false
           uv run --no-dev python evals/mac_check.py out 2>&1 | tee out/mac.txt
@@ -44,7 +45,7 @@ jobs:
           screencapture -x out/task.png; cat ~/Library/Logs/Tillu/2*.jsonl | tee -a out/task.txt
       - name: Chrome and Obsidian
         if: always()
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
           set -o pipefail
           defaults delete com.apple.TextEdit 2>/dev/null || true

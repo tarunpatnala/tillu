@@ -216,10 +216,11 @@ def drive(a: TilluApp):
     try:
         @check("the app starts and says it is ready")
         def _():
-            time.sleep(3)
+            until(lambda: "Ready" in a.overlay.view.caption or "microphone" in a.overlay.view.caption)
+            said = a.overlay.view.caption  # it goes away after a few seconds
+            time.sleep(1)
             shoot("4-ready")
-            assert "Ready" in a.overlay.view.caption or "microphone" in a.overlay.view.caption, a.overlay.view.caption
-            return a.overlay.view.caption
+            return said
 
         @check("point at things")
         def _():
