@@ -15,6 +15,10 @@ class ModelError(RuntimeError):
     pass
 
 
+class BadReply(ModelError, ValueError):
+    """The model answered with something that cannot be used, so it is worth asking again."""
+
+
 class Cancelled(Exception):
     pass
 
@@ -105,10 +109,10 @@ class Ollama:
         body = {
             "model": self.model, "stream": True, "think": False, "format": schema, "keep_alive": "30m",
             "messages": [{"role": "system", "content": system}, message],
-            "options": {"temperature": 0, "num_ctx": self.context, "num_predict": 500},
+            "options": {"temperature": 0, "num_ctx": self.context, "num_predict": 900},  # a text of 2000 characters fits
         }
         conn, resp = self._request("POST", "/api/chat", body, cancelled)
-        text = ""
+        text, cut = "", False
         try:
             if resp.status != 200:
                 raise ModelError(self._explain(resp.status, resp.read()))
@@ -123,12 +127,17 @@ class Ollama:
                 text += chunk.get("message", {}).get("content", "")
                 on_text(text)
                 if chunk.get("done"):
+                    cut = chunk.get("done_reason") == "length"
                     self.last_stats = {k: v for k, v in chunk.items() if k.endswith(("_count", "_duration"))}
         except (OSError, http.client.HTTPException) as e:
             raise ModelError(f"The connection to Ollama broke: {e}") from e
         finally:
             conn.close()
         try:
-            return json.loads(text)
-        except ValueError as e:
-            raise ModelError(f"The model did not return JSON: {text[:200]!r}") from e
+            reply = json.loads(text)
+        except ValueError:
+            reply = None
+        if not isinstance(reply, dict):
+            raise BadReply("The model's reply was cut off because it was too long" if cut else
+                           f"The model did not return JSON: {text[:200]!r}")
+        return reply

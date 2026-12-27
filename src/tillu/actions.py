@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import longtext
 from .keys import parse_combo
 
 GRID = {"type": "integer", "minimum": 0, "maximum": 1000}
@@ -71,11 +72,12 @@ class Action:
     def points(self) -> bool:
         return self.kind in {"click", "double_click", "right_click", "type", "drag", "scroll"}
 
-    def describe(self) -> str:
+    def describe(self, brief: bool = False) -> str:
         k, t = self.kind, self.target or "the screen"
+        text = longtext.brief(self.text) if brief else self.text
         return {
             "click": f"Click {t}", "double_click": f"Double-click {t}", "right_click": f"Right-click {t}",
-            "type": (f"Change {t} to “{self.text}”" if self.replace else f"Type “{self.text}” in {t}")
+            "type": (f"Change {t} to “{text}”" if self.replace else f"Type “{text}” in {t}")
                     + (" and press Return" if self.enter else ""),
             "press": "Press " + "+".join(self.keys), "scroll": f"Scroll {self.direction}", "drag": f"Drag {t}",
             "open_app": f"Open {self.text}", "quit_app": f"Quit {self.text or 'this app'}",

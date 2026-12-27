@@ -74,7 +74,10 @@ class FakeModel:
 
     def chat(self, system, user, image, schema, cancelled=lambda: False, on_text=lambda t: None):
         self.prompts.append(user)
-        return self.replies.pop(0)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
 
 class FakeUI:

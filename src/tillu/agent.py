@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import apps, prompt, quick, safety, sight, video, web
+from . import apps, longtext, prompt, quick, safety, sight, video, web
 from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse
 from .config import Config
 from .driver import UI, Driver, Element, Frame
@@ -278,6 +278,7 @@ class Agent:
         errors, looked = 0, False
         told: set[str] = set()  # what the model has been told is done already
         notes: list[str] = []
+        task, texts = longtext.take_out(task, self.request)
         for _ in range(self.cfg.max_steps):
             self._check()
             self.ui.status("Thinking…")
@@ -289,12 +290,15 @@ class Agent:
                 action = parse(raw)
             except ValueError as e:
                 errors += 1
+                self._write(unusable=str(e))
                 if errors >= 3:
                     return Result(False, f"The model kept writing actions I could not use ({e}).", steps)
                 notes = [f"Your last reply was not usable: {e}"]
                 continue
             self._write(action=raw, seconds=round(time.monotonic() - t0, 2), stats=self.llm.last_stats)
             notes = []
+            talks = action.kind in {"done", "ask"}  # to the user, who knows no placeholders
+            action.text = longtext.put_back(action.text, [longtext.brief(t) for t in texts] if talks else texts)
             if action.kind == "done":
                 self.last = None
                 want = video.wanted(self.request)
@@ -313,7 +317,7 @@ class Agent:
                 if state in told:
                     return Result(True, state, steps)
                 told.add(state)
-                notes = [f"{why} If every part of the task is done, use done."]
+                notes = [longtext.hide(f"{why} If every part of the task is done, use done.", texts)]
                 continue
             stale = action.kind in AIMED and not self._still_there(action, frame)
             if stale and not looked:  # only once in a row, because some pages never stop changing
@@ -327,14 +331,15 @@ class Agent:
             repeats = repeats + 1 if key == last_key and still else 0
             last_key = key
             if repeats >= 2:
-                return Result(False, f"I'm stuck: “{action.describe()}” changes nothing. What should I try?", steps)
+                tried = action.describe(brief=True)
+                return Result(False, f"I'm stuck: “{tried}” changes nothing. What should I try?", steps)
             try:
                 outcome = self._perform(action, frame)
             except LookupError as e:
                 outcome = f"{action.describe()}: failed, {e}"
             except Cancelled:
                 if self._sent:  # it was carried out, so "continue" must not repeat it
-                    steps.append(action.describe())
+                    steps.append(longtext.hide(action.describe(), texts))
                 raise
             if outcome.startswith("Not done"):
                 return Result(False, outcome, steps)
@@ -347,14 +352,14 @@ class Agent:
                     notes = ["That click changed nothing, so do something else. To change a text, use type on it."]
             else:
                 still = False
-            steps.append(outcome)
+            steps.append(longtext.hide(outcome, texts))
         return Result(False, f"Stopped after {self.cfg.max_steps} steps. Say “continue” to go on.", steps)
 
     # --- one action ---
 
     def _perform(self, a: Action, frame: Frame) -> str:
         self._sent = False
-        what = a.describe()
+        what = a.describe(brief=True)
         x = y = 0.0
         label = ""
         if a.points:
@@ -467,7 +472,7 @@ class Agent:
         nx, ny, _ = snap(a, frame)
         if a.text.strip() != text or abs(nx - x) >= 60 or abs(ny - y) >= 60:
             return None
-        return f"“{text}” is in place.", f"“{text}” is typed there already."
+        return f"“{longtext.brief(text)}” is in place.", f"“{text}” is typed there already."
 
     def _would_undo(self, a: Action, frame: Frame) -> tuple[str, str] | None:
         """How the video is, and what to tell the model, if it is as asked for and this step would undo that.
