@@ -113,6 +113,7 @@ class TilluApp(NSObject):
         self.recorder = Recorder(self.mic)
         self.ui = MacUI(self)
         self.driver = MacDriver(self.cfg)
+        self.driver.moved = lambda bounds: AppHelper.callAfter(self.follow, bounds)
         start = Starter(self.cfg.ollama_url, lambda: AppHelper.callAfter(self.starting_ollama))
         llm = Ollama(self.cfg.ollama_url, self.cfg.model, self.cfg.context, start=start)
         self.agent = Agent(self.driver, llm, self.ui, self.cfg, LOG_DIR)
@@ -430,6 +431,13 @@ class TilluApp(NSObject):
         self.overlay.mark([])
         self.overlay.caption(f"“{text}”")
         threading.Thread(target=self.work, args=(text,), daemon=True).start()
+
+    @objc.python_method
+    def follow(self, bounds):
+        """The task went on to another display, so what it shows and asks belongs there too."""
+        self.bounds = bounds
+        self.overlay.cover(bounds)
+        self.overlay.view.pointer, self.overlay.view.marks = None, []  # those were places on the other one
 
     @objc.python_method
     def work(self, text: str) -> Result | None:

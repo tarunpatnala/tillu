@@ -112,9 +112,23 @@ def controls(pid: int, bounds: Rect, budget: float = 0.35, limit: int = 80,
     return _read(app, bounds, budget, limit, until)
 
 
+def _front_window(app):
+    return _get(app, "AXFocusedWindow") or _get(app, "AXMainWindow")
+
+
+def window(pid: int) -> Rect | None:
+    """Where the window is that `controls` reads, or None when the app has none or does not say."""
+    app = AS.AXUIElementCreateApplication(pid)
+    AS.AXUIElementSetMessagingTimeout(app, 0.25)
+    front = _front_window(app)
+    if front is None:
+        return None
+    return _rect({name: value for name in ("AXPosition", "AXSize") if (value := _get(front, name)) is not None})
+
+
 def _read(app, bounds: Rect, budget: float, limit: int,
           until: Callable[[Element], bool]) -> tuple[str, list[Element]]:
-    window = _get(app, "AXFocusedWindow") or _get(app, "AXMainWindow")
+    window = _front_window(app)
     title = _text(_get(window, "AXTitle")) if window is not None else ""
     deadline = time.monotonic() + budget
     # The menu bar first: it is short, and an open menu hangs off it.

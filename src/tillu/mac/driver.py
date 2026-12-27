@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import AppKit
@@ -29,9 +30,10 @@ class MacDriver:
         self.input = Input()
         self._display: tuple[int, Rect] | None = None
         self._release: threading.Timer | None = None
+        self.moved: Callable[[Rect], None] = lambda _bounds: None  # told when the task goes on to another display
 
     def new_task(self) -> None:
-        """Work on the display the pointer is on now, for the whole task."""
+        """Start on the display the pointer is on now. `_follow` moves on to where the front window is."""
         if self._release is not None:
             self._release.cancel()
         self._display = capture.display_under_pointer()
@@ -53,25 +55,39 @@ class MacDriver:
             self.new_task()
         return self._display
 
+    def _follow(self, app=None) -> tuple[int, Rect]:
+        """The display to work on: the one with most of the front window. With a single display nothing is looked up."""
+        there = capture.displays()
+        app = (app or front_app()) if len(there) > 1 else None
+        window = ax.window(app.processIdentifier()) if app else None
+        if window is not None:
+            most = max(there, key=lambda d: (window.shared(d[1]), d == self.display))  # when even, stay
+            if window.shared(most[1]) and most != self.display:
+                self._display = most
+                self.moved(most[1])
+        return self.display
+
     def frame(self) -> Frame:
-        number, bounds = self.display
         app = front_app()
+        number, bounds = self._follow(app)
         name = str(app.localizedName() or "") if app else ""
         title, elements = "", []
         if self.cfg.use_accessibility and app and ax.trusted():
             title, elements = ax.controls(app.processIdentifier(), bounds)
         img = self.screen.grab(number, bounds)
-        return Frame(capture.encode(img), bounds, name, title, elements, self.peek())
+        return Frame(capture.encode(img), bounds, name, title, elements, self._fingerprint(number, bounds))
 
     def controls(self) -> list[Element]:
         app = front_app()
         if not (self.cfg.use_accessibility and app and ax.trusted()):
             return []
         # A long page of comments can use up the usual limits before the player's buttons are reached.
-        return ax.controls(app.processIdentifier(), self.display[1], budget=1.5, limit=1000, until=video.finder())[1]
+        return ax.controls(app.processIdentifier(), self._follow(app)[1], budget=1.5, limit=1000, until=video.finder())[1]
 
     def peek(self) -> bytes:
-        number, bounds = self.display
+        return self._fingerprint(*self._follow())
+
+    def _fingerprint(self, number: int, bounds: Rect) -> bytes:
         return sight.fingerprint(self.screen.grab(number, bounds, max_edge=640))
 
     def click(self, x, y, button="left", count=1):
@@ -99,6 +115,7 @@ class MacDriver:
             if front and front.bundleURL() and front.bundleURL().lastPathComponent() == path.name:
                 break
             time.sleep(0.1)
+        self._follow()
         return found
 
     def apps(self) -> dict:
@@ -146,6 +163,7 @@ class MacDriver:
                 pass  # not installed: use the default browser
         subprocess.run(["/usr/bin/open", *app, url], check=True, timeout=15)
         time.sleep(0.8)
+        self._follow()
 
     def typing_blocked(self) -> str:
         return "a password field is active, and I never type in those" if ax.password_field_active() else ""

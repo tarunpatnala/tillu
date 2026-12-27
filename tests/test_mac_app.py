@@ -8,11 +8,13 @@ import os
 import sys
 import time
 import types
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 from conftest import FakeDriver, FakeModel
+from PIL import Image
 
 from tillu.driver import Rect
 from tillu.llm import Cancelled
@@ -479,3 +481,104 @@ def test_the_card_grows_with_its_text(mac):
     for lines in (1, 4, 8):
         a.panels.open_card(Rect(0, 0, 1440, 900), "\n".join(["line"] * lines), lambda yes: None)
     assert sizes[0] == sizes[1] == 156 and sizes[2] >= 156 + 4 * 18
+
+
+LEFT, RIGHT = (1, Rect(0, 0, 1440, 900)), (2, Rect(1440, -100, 1920, 1080))
+
+
+@pytest.fixture
+def two_displays(mac_driver, monkeypatch):
+    """The real driver on two displays. The pointer is on the left one, and `window` is where the front window is."""
+    module, driver = mac_driver
+    this = types.SimpleNamespace(driver=driver, window=Rect(100, 100, 800, 600), shot=[], moved=[], module=module,
+                                 displays=[LEFT, RIGHT], opens_at=None, asked=[])
+    app = MagicMock(localizedName=lambda: "Notes", processIdentifier=lambda: 7)
+    app.bundleURL().lastPathComponent.return_value = "Notes.app"
+
+    def grab(number, bounds, max_edge=None):
+        this.shot.append(number)
+        assert dict(this.displays)[number] == bounds
+        return Image.new("RGB", (64, 40), (number * 60,) * 3)
+
+    def opened(*_args, **_options):
+        this.window = this.opens_at
+
+    monkeypatch.setattr(module.capture, "displays", lambda: this.displays)
+    monkeypatch.setattr(module.capture, "encode", lambda img: b"")
+    monkeypatch.setattr(module.ax, "window", lambda pid: this.asked.append(pid) or this.window)
+    monkeypatch.setattr(module.ax, "trusted", lambda: True)
+    monkeypatch.setattr(module.ax, "controls", lambda pid, bounds, *_a, **_k: ("Title", [bounds]))
+    monkeypatch.setattr(module, "front_app", lambda: this.asked.append("front") or app)
+    monkeypatch.setattr(module.apps, "find", lambda name, _have: ("Notes", Path("/Applications/Notes.app")))
+    monkeypatch.setattr(module.subprocess, "run", opened)
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    driver.screen.grab, driver.moved = grab, this.moved.append
+    driver.new_task()
+    return this
+
+
+@pytest.mark.parametrize("window,display", [
+    (Rect(100, 100, 800, 600), LEFT), (Rect(1500, 0, 800, 600), RIGHT),
+    (Rect(1240, 100, 1000, 600), RIGHT), (Rect(640, 100, 1000, 600), LEFT),  # across both, with most of it on one
+    (Rect(1340, 100, 200, 200), LEFT), (Rect(9000, 0, 800, 600), LEFT), (None, LEFT),  # even, out of sight, no window
+])
+def test_it_works_on_the_display_with_the_front_window(two_displays, window, display):
+    two_displays.window = window
+    number, bounds = display
+    for _ in range(2):
+        frame = two_displays.driver.frame()
+        assert frame.bounds == bounds and frame.elements == [bounds] and two_displays.driver.controls() == [bounds]
+    assert set(two_displays.shot) == {number}
+    assert two_displays.moved == ([] if display == LEFT else [bounds])
+
+
+def test_it_goes_back_when_the_front_window_does(two_displays):
+    for window in (Rect(1500, 0, 800, 600), Rect(100, 100, 800, 600)):
+        two_displays.window = window
+        two_displays.driver.peek()
+    assert two_displays.shot == [2, 1] and two_displays.moved == [RIGHT[1], LEFT[1]]
+
+
+@pytest.mark.parametrize("act", [lambda d: d.open_app("notes"), lambda d: d.open_url("https://example.com")])
+def test_it_follows_what_it_opens_at_once(two_displays, act):
+    two_displays.opens_at = Rect(1500, 0, 800, 600)
+    act(two_displays.driver)
+    assert two_displays.moved == [RIGHT[1]] and two_displays.driver.display == RIGHT
+
+
+def test_with_one_display_nothing_is_looked_up(two_displays):
+    two_displays.displays, two_displays.window = [LEFT], Rect(1500, 0, 800, 600)
+    two_displays.driver.peek()
+    assert two_displays.asked == [] and two_displays.moved == []
+    two_displays.driver.frame()
+    assert two_displays.asked == ["front"]
+
+
+def test_the_displays_macos_reports(mac, monkeypatch):
+    capture = sys.modules["tillu.mac.capture"]
+    sizes = {n: types.SimpleNamespace(origin=types.SimpleNamespace(x=b.x, y=b.y),
+                                      size=types.SimpleNamespace(width=b.w, height=b.h)) for n, b in (LEFT, RIGHT)}
+    monkeypatch.setattr(capture.Quartz, "CGDisplayBounds", sizes.get)
+    monkeypatch.setattr(capture.Quartz, "CGGetActiveDisplayList", lambda *_a: (0, (1, 2), 2))
+    assert capture.displays() == [LEFT, RIGHT]
+
+
+def test_captions_arrows_and_the_card_follow_to_another_display(mac):
+    a, cards, bounds = mac.start(click("Send"), DONE), [], RIGHT[1]
+    a.panels.open_card = lambda where, *rest, real=a.panels.open_card: cards.append(where) or real(where, *rest)
+    a.overlay.mark([(10, 10, "Old")])
+
+    def frame(real=mac.driver.frame):
+        mac.driver.moved(bounds)
+        return real()
+
+    mac.driver.frame = frame
+    a.submit("send this off now")
+    mac.pump(lambda: a.panels.card is not None)
+    x, y = mac.driver.frame().to_screen(500, 500)
+    assert cards == [bounds] and a.overlay.origin == (bounds.x, bounds.y)
+    assert a.overlay.view.goal == (x - bounds.x, y - bounds.y) and a.overlay.view.marks == []
+    assert a.current_bounds() == bounds
+    a.panels.cardYes_(None)
+    mac.pump(lambda: not a.busy)
+    assert a.current_bounds() == Rect(0, 0, 1440, 900)  # the next one starts at the pointer again

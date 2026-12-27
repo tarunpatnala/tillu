@@ -43,9 +43,17 @@ def _await(start, timeout: float = 5.0):
 def display_under_pointer() -> tuple[int, Rect]:
     where = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
     err, ids, count = Quartz.CGGetDisplaysWithPoint(where, 1, None, None)
-    display = ids[0] if err == 0 and count else Quartz.CGMainDisplayID()
-    b = Quartz.CGDisplayBounds(display)
-    return int(display), Rect(b.origin.x, b.origin.y, b.size.width, b.size.height)
+    return _display(ids[0] if err == 0 and count else Quartz.CGMainDisplayID())
+
+
+def displays() -> list[tuple[int, Rect]]:
+    err, ids, count = Quartz.CGGetActiveDisplayList(16, None, None)
+    return [_display(n) for n in ids[:count]] if err == 0 else []
+
+
+def _display(number) -> tuple[int, Rect]:
+    b = Quartz.CGDisplayBounds(number)
+    return int(number), Rect(b.origin.x, b.origin.y, b.size.width, b.size.height)
 
 
 class Screen:

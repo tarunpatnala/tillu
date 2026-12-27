@@ -113,3 +113,16 @@ def test_what_voiceover_turned_on_is_left_on(asked):
     module.controls(1, SCREEN)
     module.release()
     assert said == []
+
+
+def test_where_the_front_window_is(ax):
+    fake, module = ax
+    window = node("AXWindow", x=1800, y=25, w=900, h=600)
+    fake.app = {"AXFocusedWindow": window}
+    assert module.window(1) == Rect(1800, 25, 900, 600)
+    fake.app = {"AXMainWindow": window}
+    assert module.window(1) == Rect(1800, 25, 900, 600)
+    del window["AXPosition"]
+    assert module.window(1) is None
+    fake.app = {}
+    assert module.window(1) is None
