@@ -261,9 +261,9 @@ class Speech:
     def text(self, audio: np.ndarray) -> str:
         """Speech you held the talk key for."""
         text = self._write(audio)
-        if text and self.makes_sense(text):
-            return text  # no need to wait for the slower one
-        return self._pick(text, corrected(self.whisper.text(audio), self.words))
+        if not (text and self.makes_sense(text)):  # else there is no need to wait for the slower one
+            text = self._pick(text, corrected(self.whisper.text(audio), self.words))
+        return _as_said(text)
 
     def request(self, audio: np.ndarray) -> str | None:
         """What follows the name, "" when nothing does, None when Whisper did not hear the name."""
@@ -271,13 +271,18 @@ class Speech:
 
         request = after_name(self.whisper.text(audio, hint=HINT))
         request = request and corrected(request, self.words)
-        return request and self._pick(reworded(request, self._write(audio)), request)
+        return request and _as_said(self._pick(reworded(request, self._write(audio)), request))
 
     def _pick(self, scribe: str, whisper: str) -> str:
         """Prefer Parakeet, unless only Whisper's wording makes sense as a command."""
         if not scribe or not whisper:
             return scribe or whisper
         return whisper if self.makes_sense(whisper) > self.makes_sense(scribe) else scribe
+
+
+def _as_said(text: str) -> str:
+    """Without the full stop that the models put after a single sentence, because nobody said it."""
+    return text[:-1] if re.fullmatch(r"[^.!?]*[^.!?\s]\.", text) else text
 
 
 def reworded(request: str, better: str) -> str:

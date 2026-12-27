@@ -52,9 +52,9 @@ def test_both_ways_of_speaking_use_the_names():
     s.whisper = MagicMock(text=lambda audio, hint=None: ("Tillu, " if hint else "") + "play Doom Stray Trailer.")
     s.scribe = MagicMock(text=lambda audio: "Hey Tillo, play Doom's tray trailer.")
     assert s.request(SOUND) == "play Doomsday trailer"
-    assert s.text(SOUND) == "Hey Tillo, play Doomsday trailer."
+    assert s.text(SOUND) == "Hey Tillo, play Doomsday trailer"
     s.scribe = None
-    assert s.request(SOUND) == "play Doomsday Trailer." == s.text(SOUND)
+    assert s.request(SOUND) == "play Doomsday Trailer" == s.text(SOUND)
 
 
 @pytest.mark.parametrize("words,hint,told", [

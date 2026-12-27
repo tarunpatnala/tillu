@@ -268,7 +268,7 @@ def test_whisper_judges_the_name_and_parakeet_writes_the_request():
     s = Speech("small.en", "en")
     s.whisper = MagicMock(text=lambda audio, hint=None: "Tillu, close call")
     s.scribe = MagicMock(text=lambda audio: "Hello, close Chrome.")
-    assert s.request(BLOCK) == "close Chrome" and s.text(BLOCK) == "Hello, close Chrome."
+    assert s.request(BLOCK) == "close Chrome" and s.text(BLOCK) == "Hello, close Chrome"
     s.whisper = MagicMock(text=lambda audio, hint=None: "I had to close Chrome")
     assert s.request(BLOCK) is None
     s.whisper, s.scribe = MagicMock(text=lambda audio, hint=None: "Tillu, close Chrome"), None
@@ -299,3 +299,16 @@ def test_the_wording_that_makes_sense_wins(whisper, parakeet, heard):
     assert s.request(BLOCK) == heard
     s.scribe = MagicMock(text=lambda audio: parakeet)
     assert s.text(BLOCK) == heard
+
+
+@pytest.mark.parametrize("wrote, text", [
+    ("Type see you at five.", "Type see you at five"), ("Type hello. See you.", "Type hello. See you."),
+    ("Is it raining?", "Is it raining?"), ("Type wait...", "Type wait..."), ("Open bbc.co.uk.", "Open bbc.co.uk."), ("", ""),
+])
+def test_a_full_stop_that_nobody_said_is_left_out(monkeypatch, wrote, text):
+    s = Speech("small.en", "en")
+    monkeypatch.setattr(s.scribe, "text", lambda _audio: wrote)
+    monkeypatch.setattr(s.whisper, "text", lambda _audio, hint=None: f"Tillu, {wrote}" if hint else wrote)
+    assert s.text(BLOCK) == text
+    s.scribe = None
+    assert s.request(BLOCK) == text
