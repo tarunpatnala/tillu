@@ -99,6 +99,7 @@ uv run pytest -q                                       # unit tests, on any syst
 uv run --with playwright playwright install chromium   # once
 uv run --with playwright python evals/run.py --model hf.co/mradermacher/Holo-3.1-4B-GGUF:Q4_K_M
 uv run python evals/mac_check.py out                   # on a Mac. It takes over the mouse for a minute
+uv run python evals/mac_system.py out                  # on a Mac: volume, dark mode, dictation, login
 ```
 
 *Actions > Mac check > Run workflow* does all of it on a cloud Mac.

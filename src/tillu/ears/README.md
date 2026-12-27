@@ -21,6 +21,5 @@ Two were trained on 522 and 560 voices with free licences only. They are not use
 | 111 sentences that sound like it: ignored | 99 | 99 | 92 |
 | 10.5 hours of ordinary speech: times it woke | 46 | 22 | not finished |
 
-Most of the missed names are in a Hindi voice. What would help: free voices from India, and above all real recordings. If
-you want to give yours, a few times "Tillu" and "Hey Tillu" in your usual voice and room is worth more than a hundred
-synthetic ones.
+Most of the missed names are in a Hindi voice. What would help: free voices from India, and above all recordings of real
+people.

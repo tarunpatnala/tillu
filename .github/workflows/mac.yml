@@ -57,6 +57,12 @@ jobs:
           uv run --no-dev python evals/mac_apps.py out --model 2>&1 | tee out/apps-model.txt || bad=1
           tail -n 40 $(ls -t ~/Library/Logs/Tillu/2*.jsonl | head -1) > out/apps-model.jsonl
           exit ${bad:-0}
+      - name: Volume, dark mode, dictation and login
+        if: always()
+        timeout-minutes: 6
+        run: |
+          set -o pipefail
+          uv run --no-dev python evals/mac_system.py out 2>&1 | tee out/system-checks.txt
       - name: The app itself
         if: always()
         run: |
