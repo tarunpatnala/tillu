@@ -95,6 +95,7 @@ Face.
 
 ```bash
 uv run pytest -q
+uv run ruff check .
 ```
 
 `src/tillu/agent.py` is the loop, `safety.py` the checks, `wake.py` and `voice.py` the hearing, and `mac/` everything that
