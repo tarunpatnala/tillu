@@ -61,10 +61,10 @@ def cmd_setup(cfg, args) -> int:
         return 1
     config.save("model", model)
     print(f"Speech model: {cfg.whisper_model}")
-    from .voice import Scribe, Transcriber
+    from .voice import Scribe, Transcriber, uses_scribe
 
     Transcriber(cfg.whisper_model, cfg.language, download=True).load()
-    if cfg.accurate and cfg.language == "en":
+    if uses_scribe(cfg.language, cfg.accurate):
         print("Parakeet, for writing requests down (670 MB download)")
         Scribe(download=True).load()
     if not args.no_app:
@@ -139,11 +139,11 @@ def cmd_doctor(cfg, _args) -> int:
         line(False, "local model", str(e))
     if sys.platform == "darwin":
         try:
-            from .voice import Scribe, Transcriber
+            from .voice import Scribe, Transcriber, uses_scribe
 
             Transcriber(cfg.whisper_model, cfg.language).load()
             line(True, f"speech model {cfg.whisper_model}")
-            if cfg.accurate and cfg.language == "en":
+            if uses_scribe(cfg.language, cfg.accurate):
                 Scribe().load()
                 line(True, "speech model Parakeet")
         except Exception as e:
@@ -186,10 +186,12 @@ def cmd_hear(cfg, _args) -> int:
     _need_mac()
     import queue
 
+    from .apps import installed
     from .voice import Mic, Speech
     from .wake import HINT, Detector, Listener
 
-    speech, done = Speech(cfg.whisper_model, cfg.language, cfg.accurate, words=cfg.words), queue.SimpleQueue()
+    speech = Speech(cfg.whisper_model, cfg.language, cfg.accurate, words=cfg.words, apps=installed)
+    done = queue.SimpleQueue()
     speech.load()
     listener = Listener(Detector(), lambda: print("\n● heard the name, go on…"), done.put, cfg.sensitivity)
     mic = Mic(cfg.microphone)

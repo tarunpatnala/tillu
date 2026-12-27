@@ -280,7 +280,7 @@ def test_a_missing_parakeet_leaves_whisper(monkeypatch):
     s.whisper = MagicMock(text=lambda audio, hint=None: "Tillu, close Chrome")
     s.scribe = MagicMock(text=MagicMock(side_effect=OSError("not downloaded")))
     assert s.request(BLOCK) == "close Chrome"
-    assert s.scribe is None and Speech("small", "te").scribe is None
+    assert s.scribe is None and Speech("small", "es").scribe is None
 
 
 @pytest.mark.parametrize("whisper,parakeet,heard", [

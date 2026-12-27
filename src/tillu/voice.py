@@ -7,11 +7,12 @@ import re
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import numpy as np
 
+from .languages import COMMANDS, in_english, is_english
 from .spelling import corrected, distance
 
 RATE = 16000
@@ -151,8 +152,12 @@ class Recorder:
 
 
 class Transcriber:
-    def __init__(self, model: str, language: str, download: bool = False, words: list[str] | None = None):
+    """`once` is for speech in a language it doesn't know, which can make it repeat itself and try again for a minute."""
+
+    def __init__(self, model: str, language: str, download: bool = False, words: list[str] | None = None,
+                 once: bool = False):
         self.name, self.language, self.download = model, language, download
+        self.limits = {"temperature": 0.0, "max_new_tokens": 100} if once else {}
         self.words = ", ".join(words) + "." if words else ""
         self._model = None
         self._lock = threading.Lock()
@@ -172,7 +177,7 @@ class Transcriber:
             return ""
         told = f"{hint or ''} {self.words}".strip() or None  # the words come last, because the end of a hint counts most
         segments, _ = self.load().transcribe(audio, language=self.language, beam_size=1, vad_filter=hint is None,
-                                             condition_on_previous_text=False, initial_prompt=told)
+                                             condition_on_previous_text=False, initial_prompt=told, **self.limits)
         return " ".join(s.text.strip() for s in segments).strip()
 
 
@@ -232,17 +237,23 @@ class Scribe:
         return "" if re.search(r"[\u0370-\u052f]", text) else text
 
 
+def uses_scribe(language: str, accurate: bool) -> bool:
+    return language in COMMANDS or (accurate and language == "en")
+
+
 class Speech:
     """What you said, from two models. `makes_sense` scores a wording, and settles it when they differ.
 
-    `words` are names you use often, which both models would otherwise write as ordinary words.
+    `words` are names you use often, which both models would otherwise write as ordinary words. With Telugu or Hindi, both
+    models still listen for English, and short commands are found in what Parakeet wrote. `apps` are the ones to open.
     """
 
     def __init__(self, whisper: str, language: str, accurate: bool = True, makes_sense: Callable[[str], int] = lambda _t: 0,
-                 words: list[str] | None = None):
-        self.makes_sense, self.words = makes_sense, words or []
-        self.whisper = Transcriber(whisper, language, words=words)
-        self.scribe = Scribe(words=words) if accurate and language == "en" else None
+                 words: list[str] | None = None, apps: Callable[[], Iterable[str]] = tuple):
+        self.makes_sense, self.words, self.apps = makes_sense, words or [], apps
+        self.mixed = language if language in COMMANDS else ""
+        self.whisper = Transcriber(whisper, "en" if self.mixed else language, words=words, once=bool(self.mixed))
+        self.scribe = Scribe(words=words) if uses_scribe(language, accurate) else None
 
     def load(self) -> None:
         self.whisper.load()
@@ -261,6 +272,8 @@ class Speech:
     def text(self, audio: np.ndarray) -> str:
         """Speech you held the talk key for."""
         text = self._write(audio)
+        if self.mixed:
+            return self._mixed(text, lambda: corrected(self.whisper.text(audio), self.words), named=False)
         if not (text and self.makes_sense(text)):  # else there is no need to wait for the slower one
             text = self._pick(text, corrected(self.whisper.text(audio), self.words))
         return _as_said(text)
@@ -271,7 +284,22 @@ class Speech:
 
         request = after_name(self.whisper.text(audio, hint=HINT))
         request = request and corrected(request, self.words)
+        if self.mixed and request is not None:
+            return self._mixed(self._write(audio), lambda: request, named=True)
         return request and _as_said(self._pick(reworded(request, self._write(audio)), request))
+
+    def _mixed(self, scribe: str, whisper: Callable[[], str], named: bool) -> str:
+        """A command in your language, or else English that both models heard alike. "" for anything else.
+
+        Neither model knows the language, so what they make of a longer sentence in it has nothing to do with what you said.
+        """
+        if command := in_english(scribe, self.mixed, self.apps(), named):
+            return command
+        request = whisper()
+        if self.scribe is None:  # not downloaded, so there is only English
+            return _as_said(request)
+        better = reworded(request, scribe)
+        return _as_said(self._pick(better, request)) if better and is_english(request, better, self.mixed) else ""
 
     def _pick(self, scribe: str, whisper: str) -> str:
         """Prefer Parakeet, unless only Whisper's wording makes sense as a command."""

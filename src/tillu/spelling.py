@@ -19,16 +19,16 @@ have had can will would not no all any every some what whats who how when where 
 
 
 def distance(a: Sequence[str], b: Sequence[str], swap: Callable[[str, str], float] = lambda x, y: x != y,
-             drop: Callable[[str], float] = lambda _x: 1) -> float:
-    """What it costs to change, add or drop until one is the other."""
+             drop: Callable[[str], float] = lambda _x: 1, inside: bool = False) -> float:
+    """What it costs to change, add or drop until one is the other, or until `a` is a part of `b` with `inside`."""
     row = [0.0]
     for y in b:
-        row.append(row[-1] + drop(y))
+        row.append(0.0 if inside else row[-1] + drop(y))
     for x in a:
         before, row[0] = row[0], row[0] + drop(x)
         for j, y in enumerate(b, 1):
             before, row[j] = row[j], min(row[j] + drop(x), row[j - 1] + drop(y), before + swap(x, y))
-    return row[-1]
+    return min(row) if inside else row[-1]
 
 
 def _letters(text: str) -> list[str]:

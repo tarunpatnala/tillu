@@ -27,6 +27,7 @@ from PyObjCTools import AppHelper
 from .. import bundle, config, login, logs, quick, update
 from ..agent import Agent, Result
 from ..config import LOG_DIR, Config
+from ..languages import COMMANDS
 from ..llm import ModelError, Ollama
 from ..ollama import Starter
 from ..voice import Mic, Recorder, Speech
@@ -120,7 +121,7 @@ class TilluApp(NSObject):
         llm = Ollama(self.cfg.ollama_url, self.cfg.model, self.cfg.context, start=start)
         self.agent = Agent(self.driver, llm, self.ui, self.cfg, LOG_DIR)
         self.transcriber = Speech(self.cfg.whisper_model, self.cfg.language, self.cfg.accurate, self.agent.makes_sense,
-                                  self.cfg.words)
+                                  self.cfg.words, self.driver.apps)
         _, self.bounds = capture.display_under_pointer()
         self.overlay.cover(self.bounds)
         missing = permissions.missing(prompt=True)
@@ -366,6 +367,8 @@ class TilluApp(NSObject):
             self.overlay.caption("Stopped. Say “Tillu, continue” to go on.", 6)
         elif self.ui.waiting:
             self.overlay.caption("I'm still waiting for your answer.")
+        elif showing and self.cfg.language in COMMANDS:  # it knows few commands in these, so say when it was none of them
+            self.overlay.caption("I didn't catch that. Try a short command, or say it in English.", 4)
         elif showing:
             self.overlay.hide()
 

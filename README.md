@@ -89,8 +89,10 @@ Face.
 - It is a small model. Short tasks in ordinary windows work well, and long ones can lose it.
 - It can say "done" when it isn't, so look before you rely on it.
 - It takes one screenshot per step, so it cannot follow things that move.
-- Say requests in English. Unusual names can come out wrong: list the ones you use in
-  [`words`](docs/settings.md#settings), or tap Control+Space and type them.
+- Say requests in English. Only [short commands](docs/settings.md#telugu-and-hindi) also work in Telugu and Hindi, and not
+  as reliably.
+- Unusual names can come out wrong: list the ones you use in [`words`](docs/settings.md#settings), or tap Control+Space
+  and type them.
 
 [How it was tested](docs/testing.md), with the numbers.
 

@@ -11,7 +11,7 @@ sensitivity = 0.5        # 0 to 1. Higher hears you more easily, and wakes by mi
 microphone = ""          # part of a name, "system" for the one macOS uses, or empty for the Mac's own
 accurate = true          # write requests down with Parakeet as well as Whisper. English only
 whisper_model = "small.en"
-language = "en"          # for other languages, also set whisper_model = "small"
+language = "en"          # "te" or "hi" adds short commands in Telugu or Hindi, see below
 words = []               # names you say often, such as ["Doomsday", "Priya Sharma"]
 quieter = true           # turn the Mac's sound down to a quarter while it listens to a request
 speak = false            # read answers aloud
@@ -32,6 +32,33 @@ blocked_apps = ["Passwords", "Keychain Access", "1Password", "Bitwarden", "KeePa
 *Open at login* in Tillu's menu brings it back after a restart. That adds one file, `local.tillu.login.plist` in
 `~/Library/LaunchAgents`, and macOS may announce it as a background item called "open". Tillu starts Ollama by itself when
 it isn't running.
+
+## Telugu and Hindi
+
+With `language = "te"` or `language = "hi"`, Tillu also understands short commands in Telugu or Hindi, mixed with English
+as people say them. English requests go on working. There is nothing more to download, unless you had `accurate = false`:
+then run `uv run tillu setup --no-app` once.
+
+| | Telugu | Hindi |
+|---|---|---|
+| Open or close an app, open a site | "Tillu, Safari open cheyyi", "Chrome close cheyyi" | "Tillu, Safari kholo", "Chrome band karo" |
+| Scroll, go back | "kindiki scroll cheyyi", "venakki vellu" | "neeche scroll karo", "wapas jao" |
+| Tabs and windows | "kotta tab open cheyyi", "ee window close cheyyi" | "naya tab kholo", "yeh window band karo" |
+| Videos | "video play cheyyi", "full screen lo play cheyyi" | "video chalao", "full screen mein chalao" |
+| Volume, dark mode, screenshot | "volume penchu", "dark mode on cheyyi" | "volume badhao", "dark mode on karo" |
+| Stop, go on | "aapu", "continue cheyyi" | "ruko", "jaari rakho" |
+
+[languages.py](../src/tillu/languages.py) has the whole list, and you can add your own ways to say them there.
+
+- **Say the rest in English**: searches, text to write, and anything that needs a look at the screen.
+- **It doesn't guess.** A sentence that is not close to a command does nothing, and Tillu asks you to say it again. In
+  [tests](testing.md#telugu-and-hindi) that happened to about one command in three.
+- **It is stricter with English too**, because Telugu heard as English makes no sense: both speech models have to hear the
+  same. That turned away about one English request in five. With `language = "en"` nothing changes.
+
+For any other language, such as `"es"`, Tillu uses the multilingual Whisper `small` and passes on what you said as it is.
+That is not tested. The name has to be written in Latin letters to be recognised, so it cannot work hands-free for
+languages with their own script.
 
 ## Another model
 

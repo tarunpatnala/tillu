@@ -226,6 +226,13 @@ def test_something_that_only_sounded_like_the_name_does_nothing(mac):
     assert not a.busy and a.overlay.view.caption == "" and a.overlay.timer is None
 
 
+def test_it_says_so_when_a_command_in_your_language_was_not_understood(mac):
+    a = mac.start()
+    a.cfg.language = "te"
+    say(mac, a, "Tillu.")
+    assert not a.busy and a.overlay.view.caption.startswith("I didn't catch that. Try a short command")
+
+
 def busy_thinking(mac, a):
     looks = []
 

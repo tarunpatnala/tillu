@@ -65,6 +65,33 @@ English:
 | Whisper large-v3-turbo | 16% | 5.7 s |
 | Parakeet, used for requests | 12% | 0.3 s |
 
+## Telugu and Hindi
+
+The [short commands](settings.md#telugu-and-hindi) in 43 synthetic Telugu voices and 4 Hindi ones:
+
+| Test | Telugu | Hindi |
+|---|---|---|
+| Commands with which the list was made | 78 of 96 right | 66 of 96 right |
+| Other names and other ways to say them, from the wake word on | 23 of 38 right | 23 of 38 right |
+| Another command than the one that was said, or one when none was, in 496 recordings | 2 | 6 |
+
+Nearly all the others did nothing. "Share this photo", which is not in the list, opened Photos. 380 sentences read by real
+people in Telugu, Hindi and English ([FLEURS](https://huggingface.co/datasets/google/fleurs)) were never taken for a
+command. Nobody has yet tried the commands themselves in a real voice, so expect other numbers there.
+
+These were tried on 34 to 180 of the same recordings, for whole requests that also include searches and tasks that need the
+screen. They are not used:
+
+| Way | Requests right, Telugu | Hindi | Download |
+|---|---|---|---|
+| Whisper small, translating into English | 43% | 56% | 0.5 GB |
+| Whisper medium, translating into English | 56% | 60% | 1.5 GB |
+| [Omnilingual ASR](https://github.com/facebookresearch/omnilingual-asr) 300M, then [IndicTrans2](https://github.com/AI4Bharat/IndicTrans2) 200M | 39% | 22% | 0.6 GB |
+| Omnilingual ASR 300M, then Holo 3.1 4B | stopped early | stopped early | 0.4 GB |
+
+They make things up when they are unsure. Whisper turned "close this tab" into "good morning", and Holo turned "stop" into
+"turn off the computer". Whisper large-v3-turbo never learned to translate: it wrote Telugu, or nothing.
+
 ## Run them yourself
 
 ```bash

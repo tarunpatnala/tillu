@@ -8,6 +8,8 @@ import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
+from .languages import COMMANDS
+
 PATH = Path(os.environ.get("TILLU_CONFIG", "~/.config/tillu/config.toml")).expanduser()
 LOG_DIR = Path("~/Library/Logs/Tillu").expanduser()
 
@@ -45,6 +47,7 @@ class Config:
     whisper_model: str = "small.en"
     # Write requests down with Parakeet too, which gets more words right. English only.
     accurate: bool = True
+    # "te" or "hi" adds short commands in Telugu or Hindi to English.
     language: str = "en"
     # Names you say often, spelled as you want them: people, films, places, notes.
     words: list[str] = field(default_factory=list)
@@ -71,7 +74,10 @@ def load(path: Path = PATH) -> Config:
     unknown = sorted(set(data) - known)
     if unknown:
         raise ValueError(f"{path}: unknown setting {', '.join(unknown)}. Known: {', '.join(sorted(known))}")
-    return Config(**data)
+    cfg = Config(**data)
+    if cfg.language not in {"en", *COMMANDS} and cfg.whisper_model.endswith(".en"):
+        cfg.whisper_model = "small"  # those know only English, and turn any other language into nonsense
+    return cfg
 
 
 def save(key: str, value: str | bool, path: Path = PATH) -> None:
