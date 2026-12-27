@@ -40,6 +40,10 @@ do. Models that count in pixels will miss. If the 9B feels slow, use the 4B:
 
 ## Update
 
+*Check for updates…* in Tillu's menu shows what is new, asks, installs it and opens Tillu again. `uv run tillu update` does
+the same from Terminal. Tillu never looks by itself: the app goes online only when you click this. It leaves files that you
+edited alone, and tells you what to do about them. By hand:
+
 ```bash
 cd ~/tillu && git pull && uv sync --no-dev && uv run --no-dev tillu setup --no-app
 ```

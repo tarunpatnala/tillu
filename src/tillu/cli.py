@@ -85,6 +85,30 @@ def cmd_bundle(_cfg, _args) -> int:
     return 0
 
 
+def cmd_update(_cfg, _args) -> int:
+    """Show what is new, ask, install it and restart the app."""
+    _need_mac()
+    from . import update
+    from .mac.restart import restart_running  # now, while the code on disk is the version that is running
+
+    updater = update.Updater()
+    try:
+        new = updater.check()
+        if not new:
+            print("Tillu is up to date.")
+            return 0
+        print("\n  ".join([update.counted(new), *new]))
+        if not TerminalUI().confirm("Update now?"):
+            print("Nothing was changed.")
+            return 0
+        updater.apply(print)
+    except update.UpdateError as e:
+        print(e)
+        return 1
+    print("Updated, and Tillu is opening again." if restart_running() else "Updated.")
+    return 0
+
+
 def cmd_doctor(cfg, _args) -> int:
     bad = 0
 
@@ -223,13 +247,14 @@ def main() -> None:
     s.add_argument("--model", help="an Ollama name, or hf.co/OWNER/REPO-GGUF:QUANT")
     s.add_argument("--no-app", action="store_true")
     sub.add_parser("bundle", help="rebuild Tillu.app")
+    sub.add_parser("update", help="show what is new and install it")
     sub.add_parser("doctor", help="check everything and time one step")
     sub.add_parser("hear", help="try out the hands-free listening")
     d = sub.add_parser("do", help="run one request from Terminal")
     d.add_argument("request", nargs="+")
     args = p.parse_args()
-    commands = {"app": cmd_app, "setup": cmd_setup, "bundle": cmd_bundle, "doctor": cmd_doctor, "hear": cmd_hear,
-                "do": cmd_do}
+    commands = {"app": cmd_app, "setup": cmd_setup, "bundle": cmd_bundle, "update": cmd_update, "doctor": cmd_doctor,
+                "hear": cmd_hear, "do": cmd_do}
     try:
         sys.exit(commands[args.command or "app"](config.load(), args))
     except (ModelError, ValueError) as e:

@@ -392,3 +392,90 @@ def test_a_request_says_that_it_waits_for_ollama(mac, monkeypatch):
         a.busy = busy
         say()
         mac.pump(lambda c=caption: a.overlay.view.caption == c)
+
+
+@pytest.fixture
+def updating(mac, monkeypatch):
+    """The app after a click on "Check for updates…", with an update to install."""
+    app = sys.modules["tillu.mac.app"]
+    monkeypatch.setattr(app, "reopen", MagicMock())
+    monkeypatch.setattr(app, "in_own_app", lambda: True)
+    monkeypatch.setattr(app.NSApplication, "sharedApplication", MagicMock())
+    a = mac.start()
+    a.updater = MagicMock(check=MagicMock(return_value=["Hear better", "Click better"]))
+    return app, a, app.NSApplication.sharedApplication().terminate_
+
+
+def test_an_update_waits_for_your_click_and_then_restarts(mac, updating):
+    app, a, quit_ = updating
+    assert not a.updater.check.called  # never by itself
+    a.menuUpdate_(None)
+    mac.pump(lambda: a.panels.card is not None)
+    a.menuUpdate_(None)
+    say(mac, a, "Tillu, do it")  # approved with the mouse, never by voice
+    assert not a.updater.apply.called and a.updater.check.call_count == 1
+    a.panels.cardYes_(None)
+    mac.pump(lambda: quit_.called)
+    assert a.updater.apply.called and app.reopen.call_args.args[1] == os.getpid()
+
+
+def test_an_update_you_decline_changes_nothing(mac, updating):
+    _, a, quit_ = updating
+    for _ in range(2):  # and you can ask again
+        a.menuUpdate_(None)
+        mac.pump(lambda: a.panels.card is not None)
+        a.panels.cardNo_(None)
+        assert a.overlay.view.caption == "Nothing was changed."
+    assert not a.updater.apply.called and not quit_.called
+
+
+@pytest.mark.parametrize("found,caption", [([], "Tillu is up to date."), (OSError("No network."), "No network.")])
+def test_nothing_to_update_or_a_reason_why_not(mac, updating, found, caption):
+    _, a, quit_ = updating
+    a.updater.check.side_effect = [found]
+    a.menuUpdate_(None)
+    mac.pump(lambda: a.overlay.view.caption == caption)
+    assert a.panels.card is None and not a.updating and not quit_.called
+
+
+def test_an_update_does_not_cut_a_task_short(mac, updating):
+    _, a, quit_ = updating
+    a.busy = True
+    a.offer_update(["Hear better"])
+    a.updated(None)
+    assert a.panels.card is None and not quit_.called
+    a.busy = False
+    mac.pump(lambda: quit_.called)
+
+
+def test_the_app_opens_again_once_it_has_quit(mac, tmp_path):
+    import subprocess
+
+    old, mark = subprocess.Popen(["sleep", "30"]), tmp_path / "Tillu 2.app"
+    importlib.import_module("tillu.mac.restart").reopen(mark, old.pid, ("touch",))
+    time.sleep(0.5)
+    assert not mark.exists()
+    old.kill()
+    old.wait()
+    mac.pump(mark.exists)
+
+
+def test_an_update_from_terminal_restarts_the_app_that_is_open(mac, monkeypatch):
+    restart = importlib.import_module("tillu.mac.restart")
+    monkeypatch.setattr(restart, "reopen", MagicMock())
+    running = MagicMock(processIdentifier=lambda: 7)
+    running.bundleURL().path.return_value = "/Users/me/Applications/Tillu.app"
+    open_ = [running]
+    monkeypatch.setattr(restart.NSRunningApplication, "runningApplicationsWithBundleIdentifier_", lambda _id: open_)
+    assert restart.restart_running() and running.terminate.called
+    assert [str(x) for x in restart.reopen.call_args.args] == ["/Users/me/Applications/Tillu.app", "7"]
+    open_.clear()
+    assert not restart.restart_running()
+
+
+def test_the_card_grows_with_its_text(mac):
+    a, sizes = mac.start(), []
+    a.panels._glass = lambda rect, level, real=a.panels._glass: sizes.append(rect.size.height) or real(rect, level)
+    for lines in (1, 4, 8):
+        a.panels.open_card(Rect(0, 0, 1440, 900), "\n".join(["line"] * lines), lambda yes: None)
+    assert sizes[0] == sizes[1] == 156 and sizes[2] >= 156 + 4 * 18

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import threading
 import time
@@ -23,7 +24,7 @@ from AppKit import (
 )
 from PyObjCTools import AppHelper
 
-from .. import bundle, config, login, logs, quick
+from .. import bundle, config, login, logs, quick, update
 from ..agent import Agent, Result
 from ..config import LOG_DIR, Config
 from ..llm import ModelError, Ollama
@@ -33,6 +34,7 @@ from ..wake import Detector, Listener
 from . import capture, permissions
 from .driver import MacDriver
 from .overlay import Overlay, Panels
+from .restart import reopen
 from .tap import EventTap
 
 log = logging.getLogger("tillu")
@@ -95,6 +97,8 @@ class TilluApp(NSObject):
         self.bounds = None
         self.busy = False
         self.recording = False
+        self.updating = False
+        self.updater = update.Updater()
         self.speech = None
         self.listener = None
         self.cut_in = False  # a task was stopped by the name, before Whisper confirmed it
@@ -170,8 +174,8 @@ class TilluApp(NSObject):
         switches = {"menuListen:": self.cfg.listen, "menuSpeak:": self.cfg.speak, "menuLogin:": login.on()}
         for title, action in (("Ask…", "menuAsk:"), ("Stop", "menuStop:"), (None, None),
                               ("Listen for “Tillu”", "menuListen:"), ("Speak answers", "menuSpeak:"),
-                              ("Open at login", "menuLogin:"), ("Open logs", "menuLogs:"), (None, None),
-                              ("Quit Tillu", "menuQuit:")):
+                              ("Open at login", "menuLogin:"), ("Open logs", "menuLogs:"),
+                              ("Check for updates…", "menuUpdate:"), (None, None), ("Quit Tillu", "menuQuit:")):
             if title is None:
                 menu.addItem_(NSMenuItem.separatorItem())
                 continue
@@ -213,6 +217,65 @@ class TilluApp(NSObject):
     def menuQuit_(self, _s):
         self.stop("Stopped.")
         NSApplication.sharedApplication().terminate_(None)
+
+    # --- update, only ever from the menu ---
+
+    def menuUpdate_(self, _s):
+        if self.updating or self.panels.card is not None:
+            return
+        self.updating = True
+        self.overlay.cover(self.current_bounds())
+        self.overlay.caption("Looking for updates…")
+        self.update_step(self.updater.check, self.offer_update)
+
+    @objc.python_method
+    def update_step(self, step, then):
+        """On a thread of its own, because git and the downloads take their time."""
+        def work():
+            try:
+                AppHelper.callAfter(then, step())
+            except Exception as e:
+                log.warning("update: %s", e)
+                AppHelper.callAfter(self.update_over, str(e), 30)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    @objc.python_method
+    def in_use(self) -> bool:
+        return self.busy or self.overlay.level_source is not None or self.panels.bar is not None
+
+    @objc.python_method
+    def offer_update(self, new: list[str]):
+        if self.in_use():  # the task may need the card for a question of its own
+            AppHelper.callLater(1, self.offer_update, new)
+        elif new:
+            self.overlay.hide()
+            self.panels.open_card(self.current_bounds(), update.question(new), self.update_answered)
+        else:
+            self.update_over("Tillu is up to date.", 4)
+
+    @objc.python_method
+    def update_answered(self, yes: bool):
+        if not yes:
+            self.update_over("Nothing was changed.", 4)
+            return
+        self.overlay.caption("Updating. This can take a few minutes.")
+        self.update_step(self.updater.apply, self.updated)
+
+    @objc.python_method
+    def updated(self, _nothing):
+        if self.in_use():  # you started something meanwhile
+            AppHelper.callLater(1, self.updated, None)
+        elif in_own_app():
+            reopen(own_app(), os.getpid())
+            NSApplication.sharedApplication().terminate_(None)
+        else:
+            self.update_over("Updated. Quit Tillu and start it again.", 30)
+
+    @objc.python_method
+    def update_over(self, text: str, linger: float):
+        self.updating = False
+        self.overlay.caption(text, linger)
 
     # --- hands-free ---
 
@@ -424,10 +487,14 @@ class TilluApp(NSObject):
         self.agent.stop("You took over, so I stopped. Say “continue” to carry on.")
 
 
+def in_own_app() -> bool:
+    """False in a run from Terminal, where macOS sees only Python."""
+    return NSBundle.mainBundle().bundleIdentifier() == bundle.ID
+
+
 def own_app() -> Path:
-    """Tillu.app. In a run from Terminal macOS sees only Python, so that means the one `tillu setup` builds."""
-    this = NSBundle.mainBundle()
-    return Path(str(this.bundlePath()) if this.bundleIdentifier() == bundle.ID else "~/Applications/Tillu.app").expanduser()
+    """Tillu.app: this one, or in a run from Terminal the one that `tillu setup` builds."""
+    return Path(str(NSBundle.mainBundle().bundlePath()) if in_own_app() else "~/Applications/Tillu.app").expanduser()
 
 
 def locked() -> bool:
