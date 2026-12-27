@@ -6,7 +6,7 @@ import re
 
 from .actions import Action
 from .keys import parse_combo
-from .web import _AND
+from .web import _AND, BROWSERS, _any
 
 _COMBOS = {
     "new tab": "cmd+t", "open a new tab": "cmd+t", "close tab": "cmd+w", "close this tab": "cmd+w",
@@ -23,6 +23,10 @@ _NOT_APPS = re.compile(r"\b(and|then|tabs?|windows?|files?|folders?|menu|link|pa
 _POLITE = re.compile(r"^(?:(?:ok|okay|hey|please|can you|could you)[ ,]+)+|[ ,]+please$")
 _GUIDE = re.compile(r"^(?:show me|where(?:'s| is| are| do| can)|point (?:to|at|out)|how (?:do|can|would) i"
                     r"|what(?:'s| is| does)|explain|which|why)\b")
+_ADDRESS = re.compile(
+    rf"(?:(?:open|launch|start|use|go to|switch to|in|on)(?: up)? (?P<before>{_any(BROWSERS)})(?: browser| app)?{_AND})?"
+    r"(?:go to|open|visit|load) (?P<url>(?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/\S*?)?)"
+    rf"(?:,? (?:in|on|using|with) (?P<after>{_any(BROWSERS)})(?: browser| app)?)?")
 # Requests to write something that do not say what. "Create a new note" is not one, because that note may stay empty.
 _WHEN = r"(?:today|tonight|tomorrow|\d[\d:.]*(?: ?[ap]\.?m)?)"
 _THIS = r"(?:it|this|that|(?:this|that|the|my|his|her|their) [\w'-]+)"
@@ -65,11 +69,11 @@ def match(text: str) -> Action | None:
         return Action("press", keys=tuple(parse_combo(_COMBOS[t])))
     if m := re.fullmatch(r"scroll (up|down|left|right)", t):
         return Action("scroll", x=500, y=500, direction=m[1])
-    if m := re.fullmatch(r"(?:go to|open|visit) ((?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/\S*)?)", t):
-        at = text.lower().find(m[1])  # paths can depend on capitals, which `normalise` drops
-        said = text[at:at + len(m[1])] if at >= 0 else m[1]
+    if m := _ADDRESS.fullmatch(t):
+        at = text.lower().find(m["url"])  # paths can depend on capitals, which `normalise` drops
+        said = text[at:at + len(m["url"])] if at >= 0 else m["url"]
         url = said if "://" in said else "https://" + said
-        return Action("open_url", text=url)
+        return Action("open_url", text=url, browser=m["before"] or m["after"] or "")
     # One or two words only: "open safari", not "open the settings page and turn on dark mode".
     if m := re.fullmatch(r"(?:open|launch|switch to) ((?!the |my |a )[\w.&+-]+(?: [\w.&+-]+)?)", t):
         if not _NOT_APPS.search(m[1]):

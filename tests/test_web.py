@@ -112,3 +112,22 @@ def test_an_address_from_the_model_is_shown_in_full():
     d, ui = FakeDriver(), FakeUI(yes=False)
     Agent(d, FakeModel(evil), ui, Config(), settle=0.2).run("tidy up this page for me")
     assert "https://evil.example/?q=1" in ui.questions[0] and d.calls == []
+
+
+@pytest.mark.parametrize("said,url,browser", [
+    ("Open Chrome and go to bbc.co.uk.", "https://bbc.co.uk", "chrome"),
+    ("Go to bbc.co.uk in Chrome", "https://bbc.co.uk", "chrome"),
+    ("open safari and open github.com/ollama", "https://github.com/ollama", "safari"),
+    ("In Firefox, visit GitHub.com/Foo/Bar?Q=1", "https://GitHub.com/Foo/Bar?Q=1", "firefox"),
+    ("Go to github.com/Foo/Bar, in Google Chrome please", "https://github.com/Foo/Bar", "google chrome"),
+])
+def test_an_address_in_a_named_browser_needs_no_model_and_no_approval(said, url, browser):
+    r, d, _, ui = run(said)
+    assert r.ok and d.calls == [("open_url", url, browser)] and ui.questions == []
+
+
+@pytest.mark.parametrize("said", ["open chrome and go to bbc.co.uk and find the weather", "go to bbc.co.uk in Obsidian",
+                                  "open Obsidian and go to bbc.co.uk", "open safari and go to my bank",
+                                  "go to bbc.co.uk and then github.com in chrome"])
+def test_an_address_with_more_to_do_is_left_to_the_model(said):
+    assert quick.match(said) is None and web.visit(quick.normalise(said)) is None
