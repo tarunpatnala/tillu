@@ -16,7 +16,7 @@ words = []               # names you say often, such as ["Doomsday", "Priya Shar
 quieter = true           # turn the Mac's sound down to a quarter while it listens to a request
 speak = false            # read answers aloud
 keep_logs = 14           # days to keep the logs of your requests. 0 keeps them all
-max_edge = 1280          # longest side of the screenshot. 960 is faster, 1600 reads small text better
+max_edge = 1280          # longest side of the screenshot. 1024 is faster, 1600 reads small text better
 max_steps = 25
 use_accessibility = true # give the model the list of controls macOS reports
 ask_in_apps = ["Terminal", "iTerm2", "Ghostty", "Warp", "kitty", "Script Editor", "System Settings"]
@@ -28,6 +28,9 @@ blocked_apps = ["Passwords", "Keychain Access", "1Password", "Bitwarden", "KeePa
   has to sound the same, because short ones are too close to other words. Leave ordinary words out of this list.
 - **`ask_in_apps`**: every action in these waits for your approval. Take "System Settings" out if that gets tiresome.
 - **`blocked_apps`**: Tillu never acts in these.
+- **`max_edge`**: most of the time that the model needs goes into the screenshot. With `1024` it has about a fifth less to
+  read, and got the [same practice tasks](testing.md#where-the-time-goes) right. In real apps with small text it may misread
+  more, so try it on your own screen. `uv run tillu doctor` times one step.
 
 *Open at login* in Tillu's menu brings it back after a restart. That adds one file, `local.tillu.login.plist` in
 `~/Library/LaunchAgents`, and macOS may announce it as a background item called "open". Tillu starts Ollama by itself when

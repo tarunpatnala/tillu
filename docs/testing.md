@@ -42,6 +42,20 @@ video site. A task passes only if the window ends up right and Tillu says it is 
 
 These tasks are short, and Tillu was tuned on them. Real apps are harder.
 
+## Where the time goes
+
+One step of the 4B model on a processor without a graphics card, as the median of 44 steps:
+
+| Part | Tokens | Share of the time |
+|---|---|---|
+| Reading the screenshot, the list of controls and the request | 1,700, about 1,000 of them for the screenshot | 79% |
+| Writing the next step | 56 | 21% |
+
+- The instructions at the start are read once and then kept, so making them shorter saves nothing.
+- Shorter thoughts saved 3 tokens a step and were cut off in the middle, so they stay as they are.
+- A smaller screenshot (`max_edge = 1024`) got the same 7 tasks right as the usual 1280, on pages scaled as on a MacBook.
+- Fewer steps help most. Videos and switches are read from their own buttons, so those tasks end without a last look.
+
 ## Hearing its name
 
 | Test | Result |
