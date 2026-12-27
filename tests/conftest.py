@@ -84,7 +84,9 @@ class FakeModel:
     last_stats = {}
 
     def __init__(self, *replies):
-        self.replies, self.prompts = list(replies), []
+        self.replies, self.prompts, self.woken = list(replies), [], 0
+
+    def get_ready(self): self.woken += 1
 
     def chat(self, system, user, image, schema, cancelled=lambda: False, on_text=lambda t: None):
         self.prompts.append(user)

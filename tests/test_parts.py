@@ -1,8 +1,10 @@
 import io
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from conftest import FakeDriver
@@ -60,6 +62,46 @@ def test_streamed_reply_is_joined_and_can_be_cancelled(server):
     handler.body = [{"message": {"content": "{oops"}, "done": True}]
     with pytest.raises(ModelError, match="JSON"):
         client.chat("s", "u", None, {})
+
+
+def test_the_model_is_loaded_early_but_only_when_it_may_be_gone(server):
+    client, _ = server
+    hold, asked, real = threading.Event(), [], client._json
+
+    def answer(*request):
+        asked.append(request[1])
+        hold.wait(5)
+        return {}
+
+    def idle():
+        assert client._loading.acquire(timeout=5)
+        client._loading.release()
+
+    client._json = answer
+    client.get_ready()  # returns at once
+    client.get_ready()
+    assert not hold.is_set() and client._loading.locked()
+    hold.set()
+    idle()
+    client.get_ready()
+    idle()
+    assert asked == ["/api/generate"]
+    client._used -= 1000
+    client._json = MagicMock(side_effect=ModelError("Ollama is not answering"))
+    client.get_ready()  # says nothing
+    idle()
+    client._json = real
+    client.get_ready()  # and tries again
+    idle()
+    assert time.monotonic() - client._used < 5
+
+
+def test_a_request_counts_as_using_the_model(server):
+    client, handler = server
+    handler.body = [{"message": {"content": "{}"}, "done": True}]
+    client.chat("s", "u", None, {})
+    client.get_ready()
+    assert not client._loading.locked() and len(handler.sent) == 1
 
 
 @pytest.mark.parametrize("text,keys", [("Cmd+Shift+T", ["cmd", "shift", "t"]), ("shift+cmd+t", ["cmd", "shift", "t"]),

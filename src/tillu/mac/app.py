@@ -307,6 +307,8 @@ class TilluApp(NSObject):
         """You are about to say something."""
         if self.cfg.quieter:
             self.sound.down()
+        if not self.busy:
+            self.agent.llm.get_ready()
 
     @objc.python_method
     def woken(self):

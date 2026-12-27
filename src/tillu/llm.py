@@ -6,9 +6,16 @@ import base64
 import http.client
 import ipaddress
 import json
+import logging
 import re
+import threading
+import time
 from collections.abc import Callable
 from urllib.parse import urlsplit
+
+log = logging.getLogger("tillu")
+
+IDLE = 300.0  # seconds. Ollama keeps the model for 30 minutes, unless it was restarted or needed the memory
 
 
 class ModelError(RuntimeError):
@@ -50,6 +57,8 @@ class Ollama:
         require_local_model(model)
         self.model, self.context, self.timeout = model, context, timeout
         self.last_stats: dict = {}
+        self._used = -IDLE  # when the model was last known to be loaded
+        self._loading = threading.Lock()
 
     def _request(self, method: str, path: str, body: dict | None = None, cancelled: Callable[[], bool] = lambda: False,
                  again: bool = True):
@@ -97,8 +106,28 @@ class Ollama:
 
     def warm(self) -> None:
         """Load the model so the first request does not pay for it."""
+        with self._loading:
+            self._load()
+
+    def _load(self) -> None:
         self._json("POST", "/api/generate", {"model": self.model, "keep_alive": "30m",
                                              "options": {"num_ctx": self.context}})
+        self._used = time.monotonic()
+
+    def get_ready(self) -> None:
+        """Load it in the background if it may be gone, while you still speak. When that fails, the request will say so."""
+        if time.monotonic() - self._used < IDLE or not self._loading.acquire(blocking=False):
+            return
+
+        def work() -> None:
+            try:
+                self._load()
+            except Exception as e:
+                log.info("loading the model early: %s", e)
+            finally:
+                self._loading.release()
+
+        threading.Thread(target=work, name="model", daemon=True).start()
 
     def chat(self, system: str, user: str, image: bytes | None, schema: dict,
              cancelled: Callable[[], bool] = lambda: False,
@@ -128,6 +157,7 @@ class Ollama:
                 on_text(text)
                 if chunk.get("done"):
                     cut = chunk.get("done_reason") == "length"
+                    self._used = time.monotonic()
                     self.last_stats = {k: v for k, v in chunk.items() if k.endswith(("_count", "_duration"))}
         except (OSError, http.client.HTTPException) as e:
             raise ModelError(f"The connection to Ollama broke: {e}") from e

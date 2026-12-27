@@ -358,6 +358,16 @@ def test_the_sound_stays_when_there_is_no_need(mac, monkeypatch):
     assert mac.speaker.set == []
 
 
+def test_the_model_is_loaded_while_you_speak(mac):
+    a = mac.start()
+    a.woken()
+    a.hotkey("press")
+    assert a.agent.llm.woken == 2
+    a.busy = True
+    a.woken()
+    assert a.agent.llm.woken == 2
+
+
 def test_takeover_rules(mac):
     a = mac.start()
     assert not a.watching("click")
