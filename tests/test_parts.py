@@ -314,3 +314,18 @@ def test_a_title_and_a_note_look_different_to_the_model():
     said = prompt.user_message("x", frame, [], [])
     assert 'one line of text you can edit, "Untitled" at' in said
     assert 'long text you can edit, "Call the plumber" at' in said and "secret" not in said
+
+
+def test_the_uninstall_steps_name_what_tillu_leaves_behind():
+    from tillu import cli, login
+    from tillu.voice import Scribe
+
+    root = Path(__file__).parents[1]
+    steps = (root / "docs" / "settings.md").read_text().partition("\n## Uninstall\n")[2]
+    ours = [cli.APP_FOLDER.expanduser() / "Tillu.app", config.LOG_DIR, login.FILE, Path("~/tillu").expanduser()]
+    for path in ours:
+        assert f"~/{path.relative_to(Path.home())}" in steps
+    assert "~/.config/tillu" in steps and config.MODEL_BY_RAM[-1][1] in steps
+    for repo in (f"Systran/faster-whisper-{config.Config().whisper_model}", Scribe.REPO):  # as the cache names them
+        assert f"rm -rf ~/.cache/huggingface/hub/models--{repo.replace('/', '--')}\n" in steps
+    assert "docs/settings.md#uninstall" in (root / "README.md").read_text()

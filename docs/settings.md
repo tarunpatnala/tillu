@@ -74,3 +74,33 @@ uv run tillu do "open the Downloads folder"
 ```
 
 This uses Terminal's own permissions. Control+C stops it.
+
+## Uninstall
+
+1. Turn off *Open at login* in Tillu's menu if it is on, and quit Tillu there.
+2. In System Settings > Privacy & Security, remove Tillu with the minus button from **Screen & System Audio Recording** and
+   **Accessibility** (macOS 27 calls it something else, see the table above). Turn it off under **Microphone**.
+3. See which screen model it used, and remove that from Ollama:
+
+   ```bash
+   grep '^model' ~/.config/tillu/config.toml
+   ollama list
+   ollama rm hf.co/mradermacher/Holo-3.1-4B-GGUF:Q4_K_M   # or the name you saw
+   ```
+4. Remove the speech models. Other programs keep theirs in the same `hub` folder, so delete only these two:
+
+   ```bash
+   rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-small.en
+   rm -rf ~/.cache/huggingface/hub/models--csukuangfj--sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8
+   ```
+5. Remove the app, its settings, its logs, the login file and the code:
+
+   ```bash
+   rm -rf ~/Applications/Tillu.app ~/.config/tillu ~/Library/Logs/Tillu
+   rm -f ~/Library/LaunchAgents/local.tillu.login.plist
+   rm -rf ~/tillu
+   ```
+
+If you changed `whisper_model`, look for the folder with that name. A program that uses the same models has to download them
+again. Ollama, uv and the Python it installed, Homebrew and the Command Line Tools stay, because other programs may need
+them.

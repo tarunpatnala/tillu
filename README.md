@@ -35,7 +35,7 @@ The installer asks before it adds anything, downloads the models and builds the 
 3. Quit Tillu from the menu bar and open it again.
 
 Keep the folder out of Desktop, Documents and Downloads, because macOS guards those. Stuck? See
-[settings and troubleshooting](docs/settings.md).
+[settings and troubleshooting](docs/settings.md). It also says how to [uninstall](docs/settings.md#uninstall) Tillu.
 
 ## How it works
 
