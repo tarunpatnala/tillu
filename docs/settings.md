@@ -52,6 +52,7 @@ Then quit Tillu from the menu bar and open it again. The app itself is not rebui
 | Control+Space does something else | Set another `hotkey`, or free the shortcut in System Settings > Keyboard |
 | A window called *Device Control and Data Access* or *System & App Protection Override* | That is Accessibility on macOS 27. In the second, choose only Tillu |
 | Bluetooth headphones sound like a phone call | Leave `microphone` empty, so that it uses the Mac's own |
+| VS Code says *Screen Reader Optimized* | Tillu has it list its controls until a minute after a task. `"editor.accessibilitySupport": "off"` in VS Code's settings avoids that |
 | Typed words get changed | macOS autocorrect also corrects what Tillu types. Turn it off in the app or in System Settings |
 
 The logs are in `~/Library/Logs/Tillu`. They hold your requests and any text Tillu typed, but no audio and no screenshots.

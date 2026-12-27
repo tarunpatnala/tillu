@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import threading
 import time
 from collections import deque
 from collections.abc import Callable
@@ -22,7 +23,9 @@ ATTRS = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPositi
          "AXChildren", "AXPlaceholderValue", "AXHelp"]
 # Rows and images usually have no name of their own; their text is in a child.
 BORROW = {"AXRow", "AXCell", "AXLink", "AXButton"}
+KEEP = 60.0  # seconds after a task before `release`, because a change to the request often follows and asking again is slow
 _asked: set[int] = set()  # apps that were asked to list their controls
+_asking = threading.Lock()  # asking and taking it back happen on different threads
 
 
 def _get(el, name):
@@ -70,22 +73,42 @@ def _borrowed_label(children) -> str:
     return ""
 
 
+def _ask(app, pid: int) -> bool:
+    """Electron apps such as Obsidian and Slack list their controls only when asked. True when this one now will."""
+    with _asking:
+        # Where it is on already, VoiceOver or another program needs it, so it is not Tillu's to take back.
+        if pid in _asked or _get(app, "AXManualAccessibility") is True:
+            return False
+        _asked.add(pid)
+        return AS.AXUIElementSetAttributeValue(app, "AXManualAccessibility", True) == 0
+
+
+def release() -> None:
+    """Take back what `_ask` turned on. VS Code, for one, edits differently while it thinks a screen reader is in use.
+
+    Every app that was asked is told, because older versions of Electron do as asked and still report an error. An app
+    that has quit reports one too, and that is fine.
+    """
+    with _asking:
+        for pid in _asked:
+            app = AS.AXUIElementCreateApplication(pid)
+            AS.AXUIElementSetMessagingTimeout(app, 0.25)
+            AS.AXUIElementSetAttributeValue(app, "AXManualAccessibility", False)
+        _asked.clear()
+
+
 def controls(pid: int, bounds: Rect, budget: float = 0.35, limit: int = 80,
              until: Callable[[Element], bool] = lambda e: False) -> tuple[str, list[Element]]:
     """(window title, controls) of the app's focused window, within a time budget or until the one looked for."""
     app = AS.AXUIElementCreateApplication(pid)
     AS.AXUIElementSetMessagingTimeout(app, 0.25)
-    if pid not in _asked:
-        _asked.add(pid)
-        # Electron apps such as Obsidian and Slack list their controls only when asked, after a short delay.
-        # Other apps reject this attribute and need no wait.
-        if AS.AXUIElementSetAttributeValue(app, "AXManualAccessibility", True) == 0:
-            deadline = time.monotonic() + 2.5
-            while time.monotonic() < deadline:
-                title, found = _read(app, bounds, budget, limit, until)
-                if sum(e.role not in ("menu", "menu item", "button") for e in found) or len(found) > 20:
-                    return title, found
-                time.sleep(0.25)
+    if _ask(app, pid):  # the list comes after a short delay. Other apps reject the question and need no wait
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            title, found = _read(app, bounds, budget, limit, until)
+            if sum(e.role not in ("menu", "menu item", "button") for e in found) or len(found) > 20:
+                return title, found
+            time.sleep(0.25)
     return _read(app, bounds, budget, limit, until)
 
 

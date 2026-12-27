@@ -126,6 +126,9 @@ class TilluApp(NSObject):
         if self.cfg.listen:
             self.set_listening(True)
 
+    def applicationWillTerminate_(self, _note):
+        self.driver.close()
+
     @objc.python_method
     def key_name(self):
         names = {"ctrl": "Control", "cmd": "Command", "alt": "Option"}
@@ -356,6 +359,7 @@ class TilluApp(NSObject):
     @objc.python_method
     def finished(self, text: str, ok: bool):
         self.busy = False
+        self.driver.task_over()
         self.overlay.view.pointer = None
         if self.overlay.level_source is None:  # otherwise the user is speaking, having interrupted this task
             self.overlay.caption(text, linger=max(4, min(14, len(text) / 12)))

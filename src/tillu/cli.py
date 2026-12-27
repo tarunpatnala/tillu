@@ -202,12 +202,15 @@ def cmd_do(cfg, args) -> int:
     from .agent import Agent
     from .mac.driver import MacDriver
 
-    agent = Agent(MacDriver(cfg), _client(cfg), TerminalUI(), cfg, config.LOG_DIR)
+    driver = MacDriver(cfg)
+    agent = Agent(driver, _client(cfg), TerminalUI(), cfg, config.LOG_DIR)
     try:
         return 0 if agent.run(" ".join(args.request)).ok else 1
     except KeyboardInterrupt:
         print("Stopped.")
         return 130
+    finally:
+        driver.close()
 
 
 def main() -> None:

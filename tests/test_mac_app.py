@@ -95,6 +95,7 @@ def mac(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "locked", lambda: False)
     driver = FakeDriver()
     driver.new_task, driver.display = lambda: None, (1, Rect(0, 0, 1440, 900))
+    driver.task_over, driver.close = MagicMock(), MagicMock()
     monkeypatch.setattr(app, "MacDriver", lambda cfg: driver)
 
     def start(*replies):
@@ -309,3 +310,38 @@ def test_marks_are_drawn(mac):
     assert len(a.overlay.view.marks) == 2 and mac.driver.calls == []
     a.overlay.tick()
     a.overlay.view.drawRect_(None)
+
+
+@pytest.fixture
+def mac_driver(mac, monkeypatch):
+    """The real driver, on made-up frameworks."""
+    from tillu.config import Config
+
+    module = sys.modules["tillu.mac.driver"]
+    monkeypatch.setattr(module.ax, "KEEP", 0.05)
+    monkeypatch.setattr(module.ax, "release", MagicMock())
+    return module, module.MacDriver(Config())
+
+
+def test_apps_go_back_to_normal_a_while_after_the_last_task(mac_driver):
+    module, driver = mac_driver
+    driver.task_over()
+    driver.new_task()  # soon enough, so nothing is taken back
+    time.sleep(0.15)
+    assert not module.ax.release.called
+    driver.task_over()
+    time.sleep(0.15)
+    assert module.ax.release.call_count == 1
+    driver.task_over()
+    driver.close()  # at once, and not again later
+    time.sleep(0.15)
+    assert module.ax.release.call_count == 2
+
+
+def test_the_end_of_a_task_and_quitting_reach_the_driver(mac):
+    a = mac.start(DONE)
+    a.submit("press the next button here")
+    mac.pump(lambda: not a.busy)
+    assert mac.driver.task_over.call_count == 1 and not mac.driver.close.called
+    a.applicationWillTerminate_(None)
+    assert mac.driver.close.called

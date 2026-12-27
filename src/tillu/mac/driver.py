@@ -28,10 +28,24 @@ class MacDriver:
         self.screen = capture.Screen(cfg.max_edge)
         self.input = Input()
         self._display: tuple[int, Rect] | None = None
+        self._release: threading.Timer | None = None
 
     def new_task(self) -> None:
         """Work on the display the pointer is on now, for the whole task."""
+        if self._release is not None:
+            self._release.cancel()
         self._display = capture.display_under_pointer()
+
+    def task_over(self) -> None:
+        """Let the apps that list their controls for Tillu stop doing so, unless another task starts soon."""
+        self._release = threading.Timer(ax.KEEP, ax.release)
+        self._release.daemon = True
+        self._release.start()
+
+    def close(self) -> None:
+        if self._release is not None:
+            self._release.cancel()
+        ax.release()
 
     @property
     def display(self) -> tuple[int, Rect]:

@@ -76,3 +76,40 @@ def test_the_field_in_use_is_named_as_web_pages_name_it(ax):
     assert (found.role, found.label, found.value) == ("text field", "Search", "cats")
     field["AXSubrole"] = "AXSearchField"
     assert module.focused_text().role == "search field"
+
+
+@pytest.fixture
+def asked(ax):
+    """What apps were told about listing their controls, as (app, on)."""
+    fake, module = ax
+    page(fake)
+    said, usual = [], fake.app
+    fake.AXUIElementCreateApplication = lambda pid: {**usual, "pid": pid}
+    fake.AXUIElementSetAttributeValue = lambda app, name, on: said.append((app["pid"], on)) or fake.reply
+    fake.reply = 0
+    return fake, module, said
+
+
+@pytest.mark.parametrize("reply", [0, -25205])  # older versions of Electron do it and still report an error
+def test_listing_controls_is_taken_back_and_asked_for_again(asked, reply):
+    fake, module, said = asked
+    fake.reply = reply
+    for pid in (1, 1, 2):
+        module.controls(pid, SCREEN)
+    assert said == [(1, True), (2, True)]
+    fake.reply = -25211  # they have quit
+    module.release()
+    module.release()
+    assert sorted(said[2:]) == [(1, False), (2, False)]
+    module.controls(1, SCREEN)
+    assert said[4:] == [(1, True)]
+
+
+def test_what_voiceover_turned_on_is_left_on(asked):
+    fake, module, said = asked
+    page(fake)
+    fake.app["AXManualAccessibility"] = True
+    fake.AXUIElementCreateApplication = lambda _pid: fake.app
+    module.controls(1, SCREEN)
+    module.release()
+    assert said == []
