@@ -4,6 +4,7 @@ It proves the wiring (talk key to prompt bar to agent to confirm card and back).
 """
 
 import importlib
+import os
 import sys
 import time
 import types
@@ -356,3 +357,11 @@ def test_the_switches_in_the_menu_survive_a_restart(mac, monkeypatch, tmp_path, 
     for now in (not usual, usual):
         getattr(a, item)(sender)
         assert getattr(config.load(file), key) is now and sender.setState_.call_args.args == (int(now),)
+
+
+def test_starting_deletes_old_logs(mac, tmp_path):
+    old = tmp_path / "20200101-090000.jsonl"
+    old.write_text("{}")
+    os.utime(old, (0, 0))
+    mac.start()
+    mac.pump(lambda: not old.exists())

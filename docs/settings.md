@@ -13,6 +13,7 @@ accurate = true          # write requests down with Parakeet as well as Whisper.
 whisper_model = "small.en"
 language = "en"          # for other languages, also set whisper_model = "small"
 speak = false            # read answers aloud
+keep_logs = 14           # days to keep the logs of your requests. 0 keeps them all
 max_edge = 1280          # longest side of the screenshot. 960 is faster, 1600 reads small text better
 max_steps = 25
 use_accessibility = true # give the model the list of controls macOS reports
@@ -56,7 +57,7 @@ Then quit Tillu from the menu bar and open it again. The app itself is not rebui
 | Typed words get changed | macOS autocorrect also corrects what Tillu types. Turn it off in the app or in System Settings |
 
 The logs are in `~/Library/Logs/Tillu`. They hold your requests and any text Tillu typed, but no audio and no screenshots.
-Delete them whenever you like.
+Each time it opens, Tillu deletes those older than 14 days (`keep_logs`). Delete them sooner whenever you like.
 
 ## From Terminal
 

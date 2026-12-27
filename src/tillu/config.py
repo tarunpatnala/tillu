@@ -47,6 +47,8 @@ class Config:
     accurate: bool = True
     language: str = "en"
     speak: bool = False
+    # Days to keep the logs of your requests. 0 keeps them all.
+    keep_logs: int = 14
     # Ask before actions in these apps, whatever the action is.
     ask_in_apps: list[str] = field(
         default_factory=lambda: ["Terminal", "iTerm2", "Ghostty", "Warp", "kitty", "Script Editor", "System Settings"]

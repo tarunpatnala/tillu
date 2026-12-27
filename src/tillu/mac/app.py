@@ -21,7 +21,7 @@ from AppKit import (
 )
 from PyObjCTools import AppHelper
 
-from .. import config, quick
+from .. import config, logs, quick
 from ..agent import Agent, Result
 from ..config import LOG_DIR, Config
 from ..llm import ModelError, Ollama
@@ -123,6 +123,7 @@ class TilluApp(NSObject):
             say = "Say “Tillu” and what you want, or hold" if self.cfg.listen else "Hold"
             self.overlay.caption(f"Ready. {say} {self.key_name()} to talk. Tap it to type.", linger=6)
         threading.Thread(target=self.warm, daemon=True).start()
+        threading.Thread(target=logs.tidy, args=(LOG_DIR, self.cfg.keep_logs), daemon=True).start()
         if self.cfg.listen:
             self.set_listening(True)
 
