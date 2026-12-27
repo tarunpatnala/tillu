@@ -235,7 +235,7 @@ ONE, THREE = ("click", 600, 300, "left", 1), ("click", 600, 300, "left", 3)
     ("change the title to Today", TITLE, False, [ONE, THREE, ("type", "Today")]),  # the model was wrong
     ("add Today to the title", TITLE, False, [ONE, ("press", "cmd", "down"), ("type", "Today")]),
     ("write Today in my note", NOTE, False, [ONE, ("press", "cmd", "down"), ("press", "enter"), ("type", "Today")]),
-    ("write Today", Element("text area", "", NOTE.rect, ""), False, [ONE, ("type", "Today")]),
+    ("write Today in this box", Element("text area", "", NOTE.rect, ""), False, [ONE, ("type", "Today")]),
     ("put Today in that cell", None, False, [ONE, ("type", "Today")]),  # a spreadsheet, or an app that does not say
 ])
 def test_replacing_and_adding(request_, element, replace, keys):

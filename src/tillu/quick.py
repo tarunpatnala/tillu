@@ -6,7 +6,7 @@ import re
 
 from .actions import Action
 from .keys import parse_combo
-from .web import _AND, BROWSERS, _any
+from .web import _AND, BROWSERS, SITES, _any
 
 _COMBOS = {
     "new tab": "cmd+t", "open a new tab": "cmd+t", "close tab": "cmd+w", "close this tab": "cmd+w",
@@ -43,6 +43,34 @@ _UNSAID = re.compile(
     r"(?: to (?:my |the )?[\w.@+'-]+)?"
     r"|(?:write|type)(?: down)? something(?: down)?)"
     rf"(?: for me| now)?(?: (?:in|using) {_PLACE})?(?: for me| now)?")
+_DICTATED = re.compile(
+    r"(?P<asked>(?:(?:ok|okay|hey|please|can you|could you)[ ,]+)*)(?P<verb>type|write(?: down)?)[\s,:]+(?P<words>.+?)"
+    r"(?P<enter>[ ,]+(?:(?:and|then)[ ,]+)*(?:press|hit) (?:the )?(?:enter|return)(?: key)?(?:[ ,]+please)?[ .!?]*)?",
+    re.I | re.S)
+# "Write" often asks for a text to be made up: "write a poem", "write me two lines about rain", "write hello to Sam".
+_MADE_UP = re.compile(
+    r"(?:an?|another|some|the|my|your|his|her|our|their|me|us|him|them|it|this|that|these|those|to|out|up|back"
+    r"|(?:\w+ )?code)\b|.*\babout\b|.* to (?-i:[A-Z])[\w-]+[.!?]*$", re.I | re.S)
+_SPOT = (r"(?:bar|box(?:es)?|fields?|cells?|columns?|rows?|lines?|titles?|names?|headings?|headers?|subject|body|address|url"
+         r"|search|captions?|descriptions?|notes?|documents?|docs?|files?|pages?|forms?|apps?|windows?|tabs?|chats?|messages?"
+         r"|e-?mails?|comments?|reply|sections?|paragraphs?|lists?|tables?|sheets?|slides?|screen|editor|terminal|browser"
+         r"|top|bottom|end|start|beginning)")
+_THE = r"(?:(?:the|this|that|my|an?|its|each|every|both|all) (?:[\w'-]+ ){0,3})?"
+_AT = r"(?:in|into|on|onto|as|at|from|under|below|above|after|before|next to)"
+# Typing these words as they are would be wrong, so the model looks at the screen.
+_NOT_ONLY_TYPING = re.compile("|".join([
+    rf"\b{_AT} {_THE}{_SPOT}(?: (?:in|on|of|at) .{{1,40}})?$|^{_AT} {_THE}{_SPOT}\b",  # "cats in the search bar"
+    rf"\b(?:in|into|on|to) (?:{_any([*SITES, *BROWSERS])})$",
+    r"^(?!.*\b(?:hello|hi|hey|be|you|almost|i'm|am|is|are) \w+$).* (?:here|there)$",  # "cats there", not "see you there"
+    r"^in\b|\bin (?:bold|italics?|(?:all )?caps|capitals?|capital letters|upper ?case|lower ?case|quotes)$",
+    r"\bin (?:english|telugu|hindi|tamil|spanish|french|german|italian)$|\b(?:twice|(?:\d+|two|three|four|five|ten) times)$",
+    r"^(?:it|this|that|these|them|(?:some|any|every)thing|the (?:same|following))(?: (?:again|in|out|down|for me|now))*$",
+    r"^what(?:ever)?(?:'s| (?:i|you|he|she|it|we|they|the|this)\b)",  # "what it says"
+    r"^(?:the|this|my|his|her|their|our|today's) (?:[\w-]+ ){0,2}(?:names?|address|password|pin|number|e-?mail|username"
+    r"|signature|birthday|date|time|day|code|link|url|title|answer|result|total|price)$",
+    r"\b(?:and|then) (?:press|hit|click|tap|send|save|submit|open|close|search|select|scroll|go to|delete|post|play|type"
+    r"|write|change|move|make|put)\b.{0,60}$",  # only near the end, because a long text may have these words too
+]), re.S)
 STOP = {"stop", "cancel", "never mind", "nevermind", "stop it"}
 CONTINUE = {"continue", "keep going", "carry on", "go on", "resume"}
 
@@ -61,6 +89,22 @@ def unsaid(text: str) -> str | None:
     """What this request asks to write without saying the words for it, such as "note"."""
     m = _UNSAID.fullmatch(normalise(text))
     return m and next(filter(None, m.groups()), "text")
+
+
+def dictated(text: str) -> Action | None:
+    """Words to type just as the user said them, at the cursor: "type hello world and press enter"."""
+    m = _DICTATED.fullmatch(text.strip())
+    if m is None or unsaid(text.partition(":")[0]):  # "write down a note: buy milk"
+        return None
+    # In "can you type hello, please?" the end belongs to the question.
+    end = r"(?:[ ,]+please)?[ .?]*$" if "you" in m["asked"].lower() else r"(?:,\s*please[ .!]*)?$"
+    words = re.sub(end, "", m["words"], count=1, flags=re.I)
+    if not words or m["verb"].lower() == "write" and _MADE_UP.match(words):
+        return None
+    if any(_NOT_ONLY_TYPING.search(normalise(part)) for part in (words, words.partition(":")[0])):  # "into the title: Today"
+        return None
+    words = re.sub(r"^(?:\"([^\"]+)\"|“([^”]+)”)$", r"\1\2", words)  # the quotes only show where the words are
+    return Action("type", text=words, enter=bool(m["enter"]), here=True)
 
 
 def match(text: str) -> Action | None:

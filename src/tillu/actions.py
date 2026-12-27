@@ -64,6 +64,7 @@ class Action:
     text: str = ""
     enter: bool = False
     replace: bool = False
+    here: bool = False  # for type: at the cursor, where a text field has the focus already
     browser: str = ""  # for open_url: "" is the usual one
     keys: tuple[str, ...] = ()
     direction: str = "down"
@@ -76,9 +77,10 @@ class Action:
     def describe(self, brief: bool = False) -> str:
         k, t = self.kind, self.target or "the screen"
         text = longtext.brief(self.text) if brief else self.text
+        where = "" if self.here and not self.target else f" in {t}"
         return {
             "click": f"Click {t}", "double_click": f"Double-click {t}", "right_click": f"Right-click {t}",
-            "type": (f"Change {t} to “{text}”" if self.replace else f"Type “{text}” in {t}")
+            "type": (f"Change {t} to “{text}”" if self.replace else f"Type “{text}”{where}")
                     + (" and press Return" if self.enter else ""),
             "press": "Press " + "+".join(self.keys), "scroll": f"Scroll {self.direction}", "drag": f"Drag {t}",
             "open_app": f"Open {self.text}", "quit_app": f"Quit {self.text or 'this app'}",

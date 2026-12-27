@@ -1,8 +1,9 @@
 import pytest
-from conftest import FakeUI
+from conftest import FakeDriver, FakeUI
 from test_agent import click, done, interrupted, run
 
 from tillu import quick
+from tillu.driver import Element, Rect
 
 
 @pytest.mark.parametrize("said,what", [
@@ -74,3 +75,105 @@ def test_a_note_as_a_change_to_a_task_has_its_words_too():
     agent.ui.answer = "buy milk"
     assert agent.run("And take a note").ok and agent.request == "press one and then two\nand take a note: buy milk"
     assert model.prompts[1] == '"press one and then two", then "and take a note: buy milk"'
+
+
+@pytest.mark.parametrize("said,words,enter", [
+    ("Type hello world", "hello world", False), ("Type Hello, Sam! How are you?", "Hello, Sam! How are you?", False),
+    ("Write down buy milk", "buy milk", False), ("write I'm on my way", "I'm on my way", False),
+    ("Type cats and press enter.", "cats", True), ("Type: see you soon. Then hit the Return key", "see you soon.", True),
+    ("Can you type hello world?", "hello world", False), ("type yes please", "yes please", False),
+    ("type hello, please.", "hello", False), ("type see you there", "see you there", False),
+    ("type my name is Tarun", "my name is Tarun", False), ("type thanks for the message", "thanks for the message", False),
+    ("type bbc.co.uk/Sport and press return", "bbc.co.uk/Sport", True), ('type "Hello" and press enter', "Hello", True),
+    ("Type:\nDear Sam,\nthank you, and then make sure you rest. " + "It was a long week. " * 5 + "Tarun",
+     "Dear Sam,\nthank you, and then make sure you rest. " + "It was a long week. " * 5 + "Tarun", False),
+])
+def test_dictated_words(said, words, enter):
+    a = quick.dictated(said)
+    assert (a.kind, a.text, a.enter, a.here) == ("type", words, enter, True)
+
+
+@pytest.mark.parametrize("said", [
+    "type cats in the search bar", "type cats in search", "type in the title Today", "type hello world as the title",
+    "write Today in both boxes", "write Today there", "type cats on YouTube", "type cats and click the first result",
+    "type hello and send it", "type cats, press enter and open the first one", "write a poem about rain",
+    "write an email to Sam", "write me two lines", "write it again", "write to Sam", "write code that sorts a list",
+    "write two lines about rain", "write happy birthday to Sam", "type it", "type that again", "type what's on the screen",
+    "write down the number on this page", "type my email address", "type hello in Telugu", "type hello three times",
+    "write down a note: buy milk", "type this into the title: Today", "type the following: Today",
+    "typewriter", "type", "how do I type an accent",
+])
+def test_these_ask_for_more_than_typing(said):
+    assert quick.dictated(said) is None
+
+
+BOX = Element("text area", "Message", Rect(500, 280, 400, 40), "Hi", True)
+
+
+def dictate(request, *replies, app="Notes", box=BOX, yes=True, secure=""):
+    d, ui = FakeDriver(app=app), FakeUI(yes=yes)
+    d.field, d.secure = box, secure
+    r, _, _, model, _ = run(request, replies, driver=d, ui=ui)
+    return r, d, ui, model
+
+
+def test_words_are_typed_at_the_cursor_without_a_click_or_a_model():
+    r, d, ui, model = dictate("Type Hello, World!")
+    assert r.ok and d.calls == [("type", "Hello, World!")] and ui.questions == [] and model.prompts == []
+    assert r.text == "Type “Hello, World!” in Message"
+    r, d, *_ = dictate("write buy milk and press enter", box=Element("text area", "", BOX.rect))
+    assert d.calls == [("type", "buy milk"), ("press", "enter")] and r.text == "Type “buy milk” and press Return"
+
+
+@pytest.mark.parametrize("app, request_, asks", [
+    ("Slack", "Type on my way and press enter", True), ("Slack", "Type on my way", False),
+    ("Terminal", "Type ls", True), ("Notes", "Type on my way and press enter", False),
+])
+def test_dictated_words_pass_the_safety_check(app, request_, asks):
+    r, d, ui, _ = dictate(request_, app=app, yes=False)
+    assert bool(ui.questions) is asks and r.ok is not asks and (d.calls == []) is asks
+    r, d, *_ = dictate(request_, app=app)
+    assert r.ok and d.calls[0][0] == "type"
+
+
+def test_you_hear_of_it_when_the_words_did_not_arrive():
+    d = FakeDriver()
+    d.field, d.takes_text = BOX, False
+    r, *_ = run("Type hello", [], driver=d)
+    assert not r.ok and r.text == "Type “hello” in Message, but the field says “Hi”"
+
+
+def test_a_new_line_in_a_field_of_one_line_does_not_send_it():
+    _, d, ui, _ = dictate("Type: on my way\nsee you soon", app="Slack")
+    assert d.calls == [("type", "on my way see you soon")]
+    _, d, *_ = dictate("Type: on my way\nsee you soon", box=Element("text area", "Body", Rect(500, 280, 400, 300)))
+    assert d.calls == [("type", "on my way\nsee you soon")]
+
+
+def test_dictated_words_never_go_into_a_password_field():
+    r, d, _, model = dictate("Type hunter two", secure="a password field is active, and I never type in those")
+    assert r.text == "Not done: a password field is active, and I never type in those." and not r.ok
+    assert d.calls == [] and model.prompts == []
+    r, d, *_ = dictate("Type hunter two", box=Element("text field", "", BOX.rect, "", True, secure=True))
+    assert not r.ok and d.calls == []
+
+
+def test_dictation_counts_as_a_command_when_two_wordings_differ():
+    agent = interrupted(False, click("One"))[0]
+    assert agent.makes_sense("Type hello world") == 2 and agent.makes_sense("Tight hello world") == 0
+
+
+def test_the_model_types_when_the_cursor_is_in_no_text_field_or_an_app_is_named():
+    reply = {"thought": "t", "action": "type", "target": "Name", "x": 500, "y": 500, "text": "cats", "enter": False}
+    r, d, _, model = dictate("Type cats", reply, done(), box=None)
+    assert r.ok and d.calls[0][0] == "click" and model.prompts[0].startswith("Task: Type cats\n")
+    for request in ("type cats in Obsidian", "type cats into Obsidian"):
+        r, d, _, model = dictate(request, done())
+        assert ("type", "cats") not in d.calls and len(model.prompts) == 1
+
+
+def test_words_that_change_a_task_are_not_typed_as_they_are():
+    agent, model = interrupted(True, click("One"), {"request": "press one and type cats"}, done())
+    agent.driver.field = BOX
+    assert agent.run("type cats").ok and ("type", "cats") not in agent.driver.calls
+    assert model.prompts[1] == '"press one and then two", then "type cats"'

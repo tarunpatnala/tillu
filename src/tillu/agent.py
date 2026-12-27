@@ -152,6 +152,8 @@ class Agent:
                 result = self._visit(request, place, steps)
             elif action:
                 result = self._quick(request, action)
+            elif not (steps or amending and self.last) and (typed := self._dictate(request)):
+                result = typed
             else:
                 if amending and self.last:
                     before, steps, said = self.last
@@ -183,7 +185,7 @@ class Agent:
             except LookupError:
                 action = None
         said = quick.normalise(text)
-        if action or web.visit(said) or video.asked(said):
+        if action or web.visit(said) or video.asked(said) or quick.dictated(text):
             return 2
         return 1 if apps.meant(text, have) else 0
 
@@ -303,6 +305,43 @@ class Agent:
                 return self._act(request, steps)
             return Result(False, str(e))
         return Result(not done.startswith("Not done"), done, [done])
+
+    def _dictate(self, request: str) -> Result | None:
+        """Type the user's own words where the cursor is. None when it asks for more or no text field has the cursor."""
+        if (a := quick.dictated(request)) is None:
+            return None
+        if self._cancel.wait(min(self.settle, 0.2)):  # the focus comes back from the box this may have been typed in
+            raise Cancelled
+        field = self.driver.focus()
+        # "Type hello into Slack" is not for the app in front.
+        if field is None or apps.meant(re.sub(r"\binto\b", "in", request, flags=re.I), self.driver.apps()):
+            return None
+        frame = self.driver.frame()
+        a.target = "search" if field.role == "search field" else field.label
+        a.x, a.y = frame.to_grid(*field.rect.center)
+        try:
+            done = self._perform(a, frame)
+        except LookupError as e:
+            done = f"Not done: {e}."
+        as_said = done == a.describe()
+        return Result(as_said, a.describe(brief=True) if as_said else done, [done])
+
+    def _type_here(self, a: Action) -> str | None:
+        """Type at the cursor without a click, which would move it."""
+        field = self.driver.focus()
+        if field is None:  # it was there before the question on the screen
+            raise LookupError("the cursor is no longer in a text field")
+        if (why := self.driver.typing_blocked()) or field.secure:
+            raise LookupError(why or "that is a password field, and I never type in those")
+        text = a.text
+        if "\n" in text and field.rect.h <= ONE_LINE:  # where a new line could send it
+            text = " ".join(text.split())
+        self.driver.type_text(text)
+        shows = self._shows_instead(text, *field.rect.center)
+        if a.enter:
+            time.sleep(0.05)
+            self.driver.press(["enter"])
+        return f"{a.describe()}, but the field says “{' '.join(shows.split())[-60:]}”" if shows else None
 
     def _act(self, task: str, steps: list[str]) -> Result:
         last_key, repeats, still = None, 0, False
@@ -443,7 +482,7 @@ class Agent:
         if a.kind in {"click", "double_click", "right_click"}:
             d.click(x, y, "right" if a.kind == "right_click" else "left", 2 if a.kind == "double_click" else 1)
         elif a.kind == "type":
-            return self._type(a, x, y, frame)
+            return self._type_here(a) if a.here else self._type(a, x, y, frame)
         elif a.kind == "press":
             d.press(list(a.keys))
         elif a.kind == "scroll":
