@@ -61,8 +61,8 @@ Name the app when it is not the one in front ("… in Obsidian"), and the site w
 
 ## Safety and privacy
 
-- **Risky actions wait for your click:** sending, deleting, paying, installing, signing out, permission windows, and more.
-  Your voice cannot approve them, because a video playing aloud could say "do it".
+- **Risky actions wait for your click:** sending (web chats and mail too), deleting, paying, installing, signing
+  out, permission windows, and more. Your voice cannot approve them, because a video playing aloud could say "do it".
 - **It never types in password fields** and never acts in password managers.
 - **These checks are code, not instructions to the model,** so text on a web page cannot talk its way past them.
 - **Nothing leaves your Mac.** Tillu refuses any model that is not running on it. Audio and screenshots are never saved.

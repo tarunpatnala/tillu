@@ -292,3 +292,19 @@ def test_a_click_that_did_nothing_comes_with_advice():
     d.changes = False
     *_, model, _ = run("change the title to Today", [click("Untitled"), done()], driver=d)
     assert "use type on it" in model.prompts[1]
+
+
+@pytest.mark.parametrize("label, asks", [("Type a message", True), ("Search or start a new chat", False)])
+def test_a_message_in_a_web_chat_waits_for_your_ok(button, label, asks):
+    """The model calls the field "Search", and macOS knows better."""
+    d, ui = FakeDriver("Safari", [button(label, 550, 285, 200, 30, role="text area")]), FakeUI(yes=False)
+    reply = {"thought": "t", "action": "type", "target": "Search", "x": 500, "y": 500, "text": "on my way", "enter": True}
+    r, *_ = run("tell them on my way", [reply, done()], driver=d, ui=ui)
+    assert bool(ui.questions) is asks and ([] == d.calls) is asks
+
+
+def test_return_alone_in_a_web_chat_asks_too():
+    d, ui = FakeDriver("Safari"), FakeUI(yes=False)
+    d.field = Element("text area", "Message", Rect(0, 0, 200, 30), "on my way", True)
+    r, *_ = run("and off it goes", [{"thought": "t", "action": "press", "keys": "enter"}], driver=d, ui=ui)
+    assert not r.ok and d.calls == [] and "may send" in ui.questions[0]

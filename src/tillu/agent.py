@@ -19,7 +19,6 @@ from .llm import Cancelled, ModelError, Ollama
 MOST_REPLACED = 300  # characters: longer than any title, shorter than most paragraphs
 ONE_LINE = 90  # points: a field no higher than this is a title or a value, even in large type over two lines
 ADDING = re.compile(r"\b(add|append|insert|continue|extend|at the end|after|before)\b", re.I)
-BROWSERS = {"safari", "google chrome", "firefox", "arc", "microsoft edge", "brave browser", "opera", "vivaldi", "chromium"}
 RETURN_KEEPS_IT = {"obsidian", "finder"}  # a new name counts in these only once Return is pressed
 
 
@@ -343,7 +342,7 @@ class Agent:
             x, y, label = snap(a, frame) if a.kind != "scroll" else (*frame.to_screen(a.x, a.y), "")
         if a.kind == "type" and (why := self._typing_problem(x, y, frame)):
             return f"Not done: {why}."
-        verdict = safety.check(a, frame, self.cfg, label, self.request)
+        verdict = safety.check(a, frame, self.cfg, label, self.request, self._field(a, x, y, frame))
         self._write(verdict=verdict.decision, reason=verdict.reason, at=[round(x), round(y)], element=label)
         if verdict.decision == safety.BLOCK:
             return f"Not done: {verdict.reason}."
@@ -365,6 +364,15 @@ class Agent:
             self.acting = False
         self._settle()
         return came_of_it or a.describe()
+
+    def _field(self, a: Action, x: float, y: float, frame: Frame) -> str | None:
+        """The name of the text field this step works in, by macOS or else by the model. None when there is none."""
+        if a.kind == "type":
+            fields = [e for e in frame.elements if "text" in e.role and e.rect.contains(x, y)]
+            return min(fields, key=lambda e: e.rect.w * e.rect.h).label or a.target if fields else a.target
+        if a.kind != "press" or (field := self.driver.focus()) is None:
+            return None
+        return "search" if field.role == "search field" else field.label
 
     def _send(self, a: Action, x: float, y: float, frame: Frame) -> str | None:
         """Carry out the action. Returns a description of the outcome when it differs from the request."""
@@ -429,7 +437,7 @@ class Agent:
         """Start a new line, except where Return runs a command or sends a message."""
         if app.lower() in safety.CHAT_APPS or app.lower() in {n.lower() for n in self.cfg.ask_in_apps}:
             return
-        self.driver.press(["shift", "enter"] if app.lower() in BROWSERS else ["enter"])  # it may be a chat
+        self.driver.press(["shift", "enter"] if app.lower() in safety.BROWSERS else ["enter"])  # it may be a chat
 
     def _typed_already(self, a: Action, frame: Frame) -> tuple[str, str] | None:
         """How things are, and what to tell the model, if this text is in this place already."""

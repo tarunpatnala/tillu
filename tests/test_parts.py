@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 
 from tillu import apps, config, quick, safety, sight
 from tillu.actions import _ARGS, Action, parse
+from tillu.driver import Element, Frame, Rect
 from tillu.gestures import Hotkey, Takeover
 from tillu.keys import parse_combo
 from tillu.llm import Cancelled, ModelError, Ollama
@@ -191,6 +192,30 @@ def test_images_are_only_sent_when_given(server):
     assert handler.sent[-1]["messages"][1]["images"] == ["eA=="]
 
 
+RETURN, SEND = Action("press", keys=("enter",)), Action("type", text="on my way", enter=True)
+
+
+@pytest.mark.parametrize("action,window,field,decision", [
+    (SEND, "(2) WhatsApp", "Type a message", "ask"), (SEND, "Inbox - Gmail", "Message Body", "ask"),
+    (SEND, "Help desk", "Ask us anything", "ask"), (SEND, "Help desk", "", "ask"),
+    (Action("type", target="box", text="hi\nthere"), "WhatsApp", "Type a message", "ask"),
+    (Action("type", target="box", text="hi"), "WhatsApp", "Type a message", "allow"),
+    (SEND, "Inbox - Gmail", "Search mail", "allow"), (SEND, "YouTube", "Search", "allow"),
+    (SEND, "Start Page", "Smart search field", "allow"), (SEND, "New Tab", "Address and search bar", "allow"),
+    (SEND, "Meeting notes - Google Docs", "Document content", "allow"),
+    (RETURN, "WhatsApp", "Type a message", "ask"), (RETURN, "Help desk", "Your reply", "ask"),
+    (RETURN, "WhatsApp", None, "ask"), (RETURN, "Trailer - YouTube", None, "allow"),
+    (RETURN, "Trailer - YouTube", "Search", "allow"),
+    (Action("press", keys=("cmd", "enter")), "Compose", "Message Body", "ask"),
+])
+def test_return_in_a_browser_asks_unless_it_only_looks_something_up(action, window, field, decision):
+    for app in ("Safari", "Google Chrome"):
+        frame = Frame(b"", Rect(0, 0, 9, 9), app, window)
+        assert safety.check(action, frame, config.Config(), field=field).decision == decision
+    frame.app = "Notes"
+    assert safety.check(action, frame, config.Config(), field=field).decision == "allow"
+
+
 @pytest.mark.parametrize("url,request_,decision", [
     ("https://news.ycombinator.com", "go to news.ycombinator.com", "allow"),
     ("https://www.youtube.com/results?search_query=cats", "search YouTube for cats", "allow"),
@@ -249,7 +274,6 @@ def test_quick_closing(said, kind, text):
 
 def test_a_title_and_a_note_look_different_to_the_model():
     from tillu import prompt
-    from tillu.driver import Element, Rect
 
     frame = FakeDriver(elements=[Element("text area", "", Rect(200, 100, 600, 40), "Untitled"),
                                  Element("text area", "", Rect(200, 150, 600, 300), "Call the\nplumber"),

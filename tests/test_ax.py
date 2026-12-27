@@ -66,3 +66,13 @@ def test_the_longer_look_finds_the_player_and_then_stops(ax):
     player = video.player(found)
     assert player.now("play") is True and player.now("full") is False
     assert found[-1].label == "Full screen (f)" and len(found) == 302
+
+
+def test_the_field_in_use_is_named_as_web_pages_name_it(ax):
+    fake, module = ax
+    field = node("AXTextField", w=300) | {"AXDescription": "Search", "AXValue": "cats"}
+    fake.AXUIElementCreateSystemWide = lambda: {"AXFocusedUIElement": field}
+    found = module.focused_text()
+    assert (found.role, found.label, found.value) == ("text field", "Search", "cats")
+    field["AXSubrole"] = "AXSearchField"
+    assert module.focused_text().role == "search field"

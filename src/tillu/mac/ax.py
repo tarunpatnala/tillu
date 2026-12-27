@@ -52,6 +52,11 @@ def _text(value) -> str:
     return " ".join(value.split())[:120] if isinstance(value, str) else ""
 
 
+def _name(a: dict) -> str:
+    """Web pages name their fields in the description, and apps in the title."""
+    return _text(a.get("AXTitle")) or _text(a.get("AXDescription")) or _text(a.get("AXPlaceholderValue"))
+
+
 def _borrowed_label(children) -> str:
     """First text found in the next two levels."""
     queue = deque((c, 1) for c in (children or [])[:6])
@@ -102,7 +107,7 @@ def _read(app, bounds: Rect, budget: float, limit: int,
             queue.extend(children[:200])
         if role not in ROLES or rect is None or not bounds.contains(*rect.center):
             continue
-        label = _text(a.get("AXTitle")) or _text(a.get("AXDescription")) or _text(a.get("AXPlaceholderValue"))
+        label = _name(a)
         if not label and role in BORROW:
             label = _borrowed_label(children)
         label = label or _text(a.get("AXHelp"))
@@ -133,7 +138,8 @@ def focused_text() -> Element | None:
     if rect is None or a.get("AXRole") not in ("AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"):
         return None
     value = a.get("AXValue")
-    return Element(ROLES[a["AXRole"]], _text(a.get("AXTitle")), rect, value if isinstance(value, str) else "", True,
+    role = "search field" if a.get("AXSubrole") == "AXSearchField" else ROLES[a["AXRole"]]
+    return Element(role, _name(a) or _text(a.get("AXHelp")), rect, value if isinstance(value, str) else "", True,
                    a.get("AXSubrole") == "AXSecureTextField")
 
 
