@@ -1,5 +1,6 @@
 """Updates real git repositories in a temporary folder. Only `uv` is made up."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -56,9 +57,12 @@ class Copy:
 
 @pytest.fixture
 def copy(tmp_path, monkeypatch):
+    # Git sets these for hooks and for `rebase --exec`. They would send every command here to the real repository.
+    for name in [n for n in os.environ if n.startswith("GIT_")]:
+        monkeypatch.delenv(name)
     for name, value in {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(tmp_path),
-                        "GIT_AUTHOR_NAME": "A", "GIT_AUTHOR_EMAIL": "a@example.com", "GIT_COMMITTER_NAME": "A",
-                        "GIT_COMMITTER_EMAIL": "a@example.com", "LC_ALL": "C"}.items():
+                        "GIT_AUTHOR_NAME": "A", "GIT_AUTHOR_EMAIL": "tests@tillu.invalid", "GIT_COMMITTER_NAME": "A",
+                        "GIT_COMMITTER_EMAIL": "tests@tillu.invalid", "LC_ALL": "C"}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(programs, "find", lambda name: "/opt/uv" if name == "uv" else shutil.which(name))
     return Copy(tmp_path)
