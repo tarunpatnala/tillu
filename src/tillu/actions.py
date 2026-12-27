@@ -40,6 +40,12 @@ def _variant(name: str, args: dict) -> dict:
 ACT_SCHEMA = {"anyOf": [_variant(n, a) for n, a in _ARGS.items()]}
 MERGE_SCHEMA = {"type": "object", "properties": {"request": _str(400)}, "required": ["request"],
                 "additionalProperties": False}
+
+
+def pick_schema(names: list[str]) -> dict:
+    return {"type": "object", "properties": {"app": {"enum": names}}, "required": ["app"], "additionalProperties": False}
+
+
 GUIDE_SCHEMA = {
     "type": "object",
     "properties": {

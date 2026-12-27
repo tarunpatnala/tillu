@@ -11,15 +11,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import apps, longtext, prompt, quick, safety, sight, switches, video, web
-from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse
+from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse, pick_schema
 from .config import Config
-from .driver import UI, Driver, Element, Frame, Rect
+from .driver import UI, Driver, Element, Frame, NoControl, Rect
 from .llm import Cancelled, ModelError, Ollama
 
 MOST_REPLACED = 300  # characters: longer than any title, shorter than most paragraphs
 ONE_LINE = 90  # points: a field no higher than this is a title or a value, even in large type over two lines
 ADDING = re.compile(r"\b(add|append|insert|continue|extend|at the end|after|before)\b", re.I)
 RETURN_KEEPS_IT = {"obsidian", "finder"}  # a new name counts in these only once Return is pressed
+NO_WORK = re.compile(r"uninstall|installer|updater|helper|^tillu$", re.I)  # apps in which nothing is ever to be done
 AIMED = {"click", "double_click", "right_click", "drag", "type"}  # these do harm in the wrong place
 
 
@@ -29,6 +30,7 @@ class Result:
     text: str
     steps: list[str] = field(default_factory=list)
     stopped: bool = False
+    refused: bool = False  # macOS does not let Tillu click or type
 
 
 def snap(action: Action, frame: Frame) -> tuple[float, float, str]:
@@ -110,6 +112,8 @@ class Agent:
         self._sent = False
         self._typed: tuple[str, float, float] | None = None  # the last text typed, and where
         self._pressed: set[str] = set()  # the buttons of a video player that this task pressed
+        self._home = ""  # the app that this task is for, "" when that is whichever is in front
+        self._came_from = ""  # the app that was in front before
         self.acting = False  # true only while taking over the pointer would be a conflict
         self.last: tuple[str, list[str], str] | None = None  # the unfinished task, its steps, and the user's own words
         self._log = None
@@ -133,13 +137,15 @@ class Agent:
         self.request = request
         self._typed = None
         self._pressed = set()
+        self._home = self._home if amending or quick.normalise(request) in quick.CONTINUE else ""
         self._open_log(request)
         steps: list[str] = []
         try:
             if quick.normalise(request) in quick.CONTINUE and self.last:
                 request, steps, self.request = self.last
                 amending = False
-            guide = quick.is_guide(request) if guide is None else guide
+            if guide is None:
+                guide = quick.is_guide(request) and (quick.asks_the_way(request) or not self._elsewhere(request))
             asked = request
             if not guide:
                 request = self._fill_in(request)
@@ -162,12 +168,12 @@ class Agent:
                     self.request = f"{said}\n{request}"  # safety checks use the user's words, not the model's
                     request = asked = self._merge(before, request)
                 self.last = (request, steps, self.request)
-                self._go_to_app(asked, steps)  # the words to write may name an app too, and that is not the one to go to
-                result = self._act(request, steps)
+                # The words to write may name an app too, and that is not the one to go to.
+                result = self._go_to_app(asked, steps) or self._act(request, steps)
         except Cancelled:
             result = Result(False, self.stop_reason or "Stopped.", steps, stopped=True)
         except (ModelError, OSError) as e:
-            result = Result(False, str(e), steps)
+            result = Result(False, str(e), steps, refused=isinstance(e, NoControl))
         finally:
             self.acting = False
         self._write(result=result.text, ok=result.ok)
@@ -189,7 +195,7 @@ class Agent:
         said = quick.normalise(text)
         if action or web.visit(said) or video.asked(said) or quick.dictated(text):
             return 2
-        return 1 if apps.meant(text, have) else 0
+        return 1 if apps.meant(text, have) or apps.made_in(text, have) else 0
 
     def _fill_in(self, request: str) -> str:
         """Ask for the words when a request says to write something and not what. "" when there is no answer.
@@ -317,14 +323,62 @@ class Agent:
                 return True
         return False
 
-    def _go_to_app(self, request: str, steps: list[str]) -> None:
-        """Bring the app that the request names to the front, without asking the model."""
-        name = apps.meant(request, self.driver.apps())
-        if name is None or steps:  # resuming, so stay where the task left off
-            return
-        frame = self.driver.frame()
-        if frame.app.lower() != name.lower():
-            steps.append(self._perform(Action("open_app", text=name), frame))
+    def _elsewhere(self, request: str) -> bool:
+        """Is this about another app than the one in front?"""
+        have = self.driver.apps()
+        name = apps.meant(request, have) or apps.made_in(request, have)
+        return name is not None and not self.driver.in_front(name)
+
+    def _left_home(self, led: bool) -> bool:
+        """Is another app in front than the one this task is for? After a step of its own the task may go on there, as when
+        a link opens the browser, but never in the app that you came from."""
+        if not self._home or self.driver.in_front(self._home):
+            return False
+        if led and self.driver.front()[0] != self._came_from:
+            self._home = ""
+            return False
+        return True
+
+    def _go_to_app(self, request: str, steps: list[str]) -> Result | None:
+        """Bring the app that the request is for to the front, before the model sees another one it could click in."""
+        if steps:  # resuming, so stay where the task left off
+            return None
+        have, (self._came_from, title) = self.driver.apps(), self.driver.front()
+        if apps.starts_here(request):
+            return None
+        self._home = apps.meant(request, have) or apps.made_in(request, have) or ""
+        if not self._home and not apps.about_screen(request):
+            self._home = self._pick_app(request, have, title)
+        if not self._home or self.driver.in_front(self._home):
+            return None
+        done = self._open_home()
+        steps.append(done)
+        return None if self.driver.in_front(self._home) else Result(False, done, steps)
+
+    def _open_home(self) -> str:
+        """Bring the app that this task is for to the front, and say what came of it."""
+        try:
+            done = self._perform(Action("open_app", text=self._home), self.driver.frame())
+        except LookupError as e:
+            return f"Not done: {e}."
+        if done.startswith("Not done") or self.driver.in_front(self._home):
+            return done
+        return f"{self._home} does not come to the front."
+
+    def _pick_app(self, request: str, have: dict[str, Path], title: str) -> str:
+        """Ask the model which of the installed apps a request is for, when it does not say so. "" to stay in this one."""
+        names = sorted(n for n in have if not NO_WORK.search(n))
+        here = f"Open now: {self._came_from}" + (f", window “{title[:80]}”" if title else "")
+        self.ui.status("Thinking…")
+        try:
+            raw = self.llm.chat(prompt.PICK + ", ".join(names), f"{here}\nRequest: {request}", None, pick_schema(names),
+                                self._cancel.is_set)
+        except ValueError:
+            return ""
+        name = raw.get("app")
+        self._write(picked=name)
+        both_browsers = {str(name).lower(), self._came_from.lower()} <= safety.BROWSERS  # the one that is open will do
+        return "" if name not in have or both_browsers else name
 
     def _quick(self, request: str, action: Action) -> Result:
         if action.kind == "system":
@@ -336,12 +390,20 @@ class Agent:
         try:
             done = self._perform(action, frame)
         except LookupError as e:
+            if action.kind == "open_app" and not self._shows(action.text, frame):
+                return Result(False, f"I can't find an app called “{action.text}” on this Mac.")
             if action.kind in {"open_app", "quit_app"}:  # not an app, so let the model look at the screen
                 steps: list[str] = []
                 self.last = (request, steps, self.request)
                 return self._act(request, steps)
             return Result(False, str(e))
         return Result(not done.startswith("Not done"), done, [done])
+
+    @staticmethod
+    def _shows(name: str, frame: Frame) -> bool:
+        """Is there something of this name to open on the screen? Yes when the app does not tell."""
+        words = name.lower().split()
+        return not frame.elements or any(all(w in _name(e).lower() for w in words) for e in frame.elements)
 
     def _system(self, a: Action) -> Result:
         """Volume, music, lock and the like. They touch no app, so there is no screen to look at and nothing to approve."""
@@ -397,10 +459,16 @@ class Agent:
         told: set[str] = set()  # what the model has been told is done already
         known: dict[str, Element] = {}  # switches, as they were seen last
         notes: list[str] = []
+        led, returned = False, 0
         task, texts = longtext.take_out(task, self.request)
         for _ in range(self.cfg.max_steps):
             self._check()
             self.ui.status("Thinking…")
+            if self._left_home(led):
+                returned += 1
+                if returned > 2:
+                    return Result(False, f"{self._home} does not stay in front, so I stopped.", steps)
+                self._open_home()
             frame = self.driver.frame()
             t0 = time.monotonic()
             try:
@@ -431,6 +499,10 @@ class Agent:
                 if want and self._player().lacks(want) and (watched := self._watch(want, steps)):
                     return watched  # the model took a paused video for one that plays
                 return Result(True, " ".join([action.text or "Done.", *shows]), steps)
+            if self._home and not self.driver.in_front(self._home):  # another app came to the front meanwhile
+                self._write(away=action.describe())
+                continue
+            led = False
             if action.kind == "ask":
                 answer = self.ui.ask(action.text)
                 self._check()
@@ -469,6 +541,7 @@ class Agent:
                 raise
             if outcome.startswith("Not done"):
                 return Result(False, outcome, steps)
+            led = self._sent
             notes = []
             if action.kind != "wait" and sight.unchanged(self.driver.peek(), frame.fingerprint):
                 ready = action.kind == "click" and self.driver.focus() is not None

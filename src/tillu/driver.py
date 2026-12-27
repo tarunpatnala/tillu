@@ -63,6 +63,10 @@ class Frame:
         return round((x - b.x) / b.w * 1000), round((y - b.y) / b.h * 1000)
 
 
+class NoControl(OSError):
+    """macOS throws away the clicks and keys, so there is no point in going on."""
+
+
 class Driver(Protocol):
     def frame(self) -> Frame: ...
     # As in a frame, but looks longer for a video player's buttons, unless it has to be quick.
@@ -75,6 +79,8 @@ class Driver(Protocol):
     def press(self, keys: list[str]) -> None: ...
     def open_app(self, name: str) -> str: ...  # returns the name opened, raises LookupError
     def quit_app(self, name: str) -> str: ...  # returns what came of it, raises LookupError when there is no such app
+    def front(self) -> tuple[str, str]: ...  # the app in front and the title of its window, as in a frame
+    def in_front(self, name: str) -> bool: ...  # is this app, by its name in `apps`, the one in front?
     def apps(self) -> dict[str, Path]: ...  # what is installed
     def open_url(self, url: str, browser: str = "") -> None: ...
     def system(self, what: str) -> str: ...  # volume, music, lock: returns what came of it, raises LookupError if it can't

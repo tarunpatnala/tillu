@@ -92,9 +92,11 @@ Then quit Tillu from the menu bar and open it again. The app itself is not rebui
 | Anything | `uv run tillu doctor` checks the setup and times one step |
 | It doesn't hear its name, or wakes by mistake | `uv run tillu hear` shows what it hears without acting. Then change `sensitivity` |
 | It misunderstood or did the wrong thing | *Open logs* in its menu. Each request has a file with what it heard, thought and did |
-| It sees nothing or can't click | Turn it off and on again under both permissions, then reopen it |
+| It says that macOS throws away its clicks | Turn Tillu off and on again on the page that it names. It opens again by itself |
+| It sees nothing | Turn it off and on again under **Screen & System Audio Recording**, then reopen it |
+| The page *Accessibility* is empty | From macOS 27.3 on, Tillu belongs under **System & App Protection Override**. Choose only Tillu there. On 27.0 to 27.2 the page is **Device Control and Data Access** |
+| It says it can't find an app | Say the name that the app has in the Applications folder |
 | Control+Space does something else | Set another `hotkey`, or free the shortcut in System Settings > Keyboard |
-| A window called *Device Control and Data Access* or *System & App Protection Override* | That is Accessibility on macOS 27. In the second, choose only Tillu |
 | Bluetooth headphones sound like a phone call | Leave `microphone` empty, so that it uses the Mac's own |
 | VS Code says *Screen Reader Optimized* | Tillu has it list its controls until a minute after a task. `"editor.accessibilitySupport": "off"` in VS Code's settings avoids that |
 | Typed words get changed | macOS autocorrect also corrects what Tillu types. Turn it off in the app or in System Settings |
@@ -114,7 +116,7 @@ This uses Terminal's own permissions. Control+C stops it.
 
 1. Turn off *Open at login* in Tillu's menu if it is on, and quit Tillu there.
 2. In System Settings > Privacy & Security, remove Tillu with the minus button from **Screen & System Audio Recording** and
-   **Accessibility** (macOS 27 calls it something else, see the table above). Turn it off under **Microphone**.
+   from the page that lets it click (see the table above for its name). Turn it off under **Microphone**.
 3. See which screen model it used, and remove that from Ollama:
 
    ```bash

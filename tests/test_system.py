@@ -96,7 +96,9 @@ def test_a_special_key_is_marked_as_its_own(mac):
         otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_=make)
     q.CGEventSetIntegerValueField = lambda event, field, value: event.update({field: value})
     q.CGEventPost = lambda tap, event: posted.append(event)
-    events.Input().special(17)
+    keys = events.Input()
+    keys.ensure = lambda: None  # that events arrive is tested in test_events
+    keys.special(17)
     tag = {q.kCGEventSourceUserData: events.TAG}
     assert posted == [{"kind": 14, "subtype": 8, "data1": 17 << 16 | state, **tag} for state in (0xA00, 0xB00)]
 

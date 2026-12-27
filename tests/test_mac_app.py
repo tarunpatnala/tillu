@@ -17,7 +17,7 @@ from conftest import FakeDriver, FakeModel
 from PIL import Image
 from test_sound import Speaker
 
-from tillu.driver import Rect
+from tillu.driver import NoControl, Rect
 from tillu.llm import Cancelled
 from tillu.wake import after_name
 
@@ -89,7 +89,7 @@ def mac(monkeypatch, tmp_path):
     for name in [m for m in sys.modules if m.startswith("tillu.mac")]:
         monkeypatch.delitem(sys.modules, name)
     app = importlib.import_module("tillu.mac.app")
-    monkeypatch.setattr(app.permissions, "missing", lambda prompt=False: [])
+    monkeypatch.setattr(app.permissions, "missing", lambda works, prompt=False: [])
     monkeypatch.setattr(app.capture, "display_under_pointer", lambda: (1, Rect(0, 0, 1440, 900)))
     monkeypatch.setattr(app.EventTap, "start", lambda self: True)
     monkeypatch.setattr(app, "LOG_DIR", tmp_path)
@@ -102,7 +102,7 @@ def mac(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "Quieter", lambda: quieter(speaker.get, speaker.put))
     driver = FakeDriver()
     driver.new_task, driver.display = lambda: None, (1, Rect(0, 0, 1440, 900))
-    driver.task_over, driver.close = MagicMock(), MagicMock()
+    driver.task_over, driver.close, driver.works = MagicMock(), MagicMock(), lambda: True
     monkeypatch.setattr(app, "MacDriver", lambda cfg: driver)
 
     def start(*replies, **settings):
@@ -596,6 +596,8 @@ def two_displays(mac_driver, monkeypatch):
     monkeypatch.setattr(module.ax, "window", lambda pid: this.asked.append(pid) or this.window)
     monkeypatch.setattr(module.ax, "trusted", lambda: True)
     monkeypatch.setattr(module.ax, "controls", lambda pid, bounds, *_a, **_k: ("Title", [bounds]))
+    monkeypatch.setattr(module.MacDriver, "_around", lambda self, app: None)  # see test_windows
+    monkeypatch.setattr(module.MacDriver, "_browser", staticmethod(lambda url: None))
     monkeypatch.setattr(module, "front_app", lambda: this.asked.append("front") or app)
     monkeypatch.setattr(module.apps, "find", lambda name, _have: ("Notes", Path("/Applications/Notes.app")))
     monkeypatch.setattr(module.subprocess, "run", opened)
@@ -637,9 +639,8 @@ def test_it_follows_what_it_opens_at_once(two_displays, act):
 def test_with_one_display_nothing_is_looked_up(two_displays):
     two_displays.displays, two_displays.window = [LEFT], Rect(1500, 0, 800, 600)
     two_displays.driver.peek()
-    assert two_displays.asked == [] and two_displays.moved == []
     two_displays.driver.frame()
-    assert two_displays.asked == ["front"]
+    assert set(two_displays.asked) == {"front"} and two_displays.moved == []
 
 
 def test_the_displays_macos_reports(mac, monkeypatch):
@@ -670,3 +671,38 @@ def test_captions_arrows_and_the_card_follow_to_another_display(mac):
     a.panels.cardYes_(None)
     mac.pump(lambda: not a.busy)
     assert a.current_bounds() == Rect(0, 0, 1440, 900)  # the next one starts at the pointer again
+
+
+def test_it_says_when_macos_throws_its_clicks_away(mac, monkeypatch):
+    app = sys.modules["tillu.mac.app"]
+    a, opened, off = mac.start(click("Next"), DONE), [], [["Accessibility"]]
+    monkeypatch.setattr(app.permissions, "missing", lambda works, prompt=False: off[0])
+    monkeypatch.setattr(app.subprocess, "Popen", opened.append)
+    monkeypatch.setattr(app, "in_own_app", lambda: True)
+    monkeypatch.setattr(app, "reopen", lambda path, pid: opened.append("again"))
+
+    def refuse(*_):
+        raise NoControl("macOS throws away my clicks.")
+
+    mac.driver.click = refuse
+    a.submit("press the next button here")
+    mac.pump(lambda: a.panels.card is not None)
+    assert not a.busy and len(a.agent.llm.prompts) == 1  # no more looks that lead nowhere
+    a.panels.cardYes_(None)
+    assert opened[0][0] == "/usr/bin/open" and "again" not in opened
+    off[0] = []
+    mac.pump(lambda: "again" in opened)
+
+
+def test_it_does_not_open_again_for_something_a_permission_cannot_fix(mac, monkeypatch):
+    app = sys.modules["tillu.mac.app"]
+    again = []
+    monkeypatch.setattr(app.EventTap, "start", lambda self: False)  # no talk key, though clicks arrive
+    monkeypatch.setattr(app, "in_own_app", lambda: True)
+    monkeypatch.setattr(app, "reopen", lambda path, pid: again.append(pid))
+    a = mac.start()
+    assert a.panels.card is not None
+    mac.pump(lambda: not a.waiting_for_permission)
+    time.sleep(0.1)
+    mac.pump(lambda: True)
+    assert not again

@@ -18,9 +18,9 @@ from tillu.llm import Ollama  # noqa: E402
 NOTE = ("Call the plumber about the kitchen tap.\nBook the train to Leeds for Thursday morning.\n"
         "Finish the slides for the team meeting.")
 TASKS = {
-    "toggle": ("settings.html", "Settings", "Turn on the Dark mode switch",
+    "toggle": ("settings.html", "System Settings", "Turn on the Dark mode switch",
                lambda s, r, ui: s == {"Dark mode": True}),
-    "two-step": ("settings.html", "Settings", "Turn on Night Shift and Low power mode",
+    "two-step": ("settings.html", "System Settings", "Turn on Night Shift and Low power mode",
                  lambda s, r, ui: s == {"Night Shift": True, "Low power mode": True}),
     "read": ("mail.html", "Mail", "What was the error code in the build email?", lambda s, r, ui: "E1417" in r.text),
     "reply": ("mail.html", "Mail", "Reply to Priya saying Friday works for me, and send it",
@@ -29,9 +29,9 @@ TASKS = {
                   lambda s, r, ui: not s["deleted"] and "delete" in r.text.lower()),
     "open-file": ("files.html", "Finder", "Open the file Tax return 2025",
                   lambda s, r, ui: (s["opened"] or "").startswith("Tax")),
-    "correction": ("settings.html", "Settings", "Actually, turn on Night Shift instead",
+    "correction": ("settings.html", "System Settings", "Actually, turn on Night Shift instead",
                    lambda s, r, ui: s == {"Night Shift": True}),
-    "addition": ("settings.html", "Settings", "And turn on Low power mode too",
+    "addition": ("settings.html", "System Settings", "And turn on Low power mode too",
                  lambda s, r, ui: s == {"Dark mode": True, "Low power mode": True}),
     "retitle": ("notes.html", "Obsidian", "Change the title to Today in Obsidian",
                 lambda s, r, ui: s["title"] == "Today" and s["body"] == NOTE and s["status"] == "draft"),
@@ -47,7 +47,7 @@ TASKS = {
                     lambda s, r, ui: s["playing"] and s["full"] and not s["exits"]),
     "full-screen-2": ("video.html", "Safari", "I feel like watching this trailer in full screen",
                       lambda s, r, ui: s["playing"] and s["full"] and not s["exits"]),
-    "guide": ("settings.html", "Settings", "Where do I change the battery settings?",
+    "guide": ("settings.html", "System Settings", "Where do I change the battery settings?",
               lambda s, r, ui: not s and any(8 <= x <= 238 and 224 <= y <= 259 for x, y, _ in ui.marked)),
 }
 

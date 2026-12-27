@@ -60,7 +60,11 @@ class FakeDriver:
         if name.lower() == "nothing":
             raise LookupError("no app called “nothing” is installed")
         self._did("open_app", name)
+        self.app = name
         return name.title()
+
+    def front(self): return self.app, "Window"
+    def in_front(self, name): return self.app.lower() == name.lower()
 
     def quit_app(self, name):
         if name.lower() == "nothing":
@@ -85,10 +89,14 @@ class FakeModel:
 
     def __init__(self, *replies):
         self.replies, self.prompts, self.woken = list(replies), [], 0
+        self.picks, self.picked = [], ""
 
     def get_ready(self): self.woken += 1
 
     def chat(self, system, user, image, schema, cancelled=lambda: False, on_text=lambda t: None):
+        if "app" in schema.get("properties", {}):  # which app is it for? The one in front, unless a test says otherwise
+            self.picks.append(user)
+            return {"app": self.picked or user.split("\n")[0].removeprefix("Open now: ").split(",")[0]}
         self.prompts.append(user)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):

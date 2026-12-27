@@ -149,8 +149,9 @@ def cmd_doctor(cfg, _args) -> int:
         except Exception as e:
             line(False, "speech models", f"Run: uv run tillu setup --no-app ({e})")
         from .mac import permissions
+        from .mac.events import Input
 
-        gone = permissions.missing()
+        gone = permissions.missing(Input().works)
         print("  Permissions of this Terminal (Tillu.app has its own, and tells you what it lacks when it opens):")
         print("       " + (f"off: {', '.join(gone)}" if gone else "all on"))
     return 1 if bad else 0

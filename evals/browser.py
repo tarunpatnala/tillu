@@ -84,7 +84,9 @@ class BrowserDriver:
         self.page.keyboard.press("+".join(names.get(k, k) for k in keys))
 
     def open_app(self, name):
-        raise LookupError(f"no app called {name}")
+        if name != self.app:
+            raise LookupError(f"{name} is not part of this task")
+        return name
 
     def quit_app(self, name):
         self.page.evaluate("name => { window.state.quit = name }", name)
@@ -92,8 +94,16 @@ class BrowserDriver:
         self.app = "Finder"
         return f"Closed {name}."
 
+    def front(self):
+        return self.app, self.page.title()
+
+    def in_front(self, name):
+        return self.app == name
+
     def apps(self):
-        return {n: Path(n) for n in ("Finder", "Mail", "Obsidian", "System Settings")}
+        usual = ("Calculator", "Calendar", "Clock", "Finder", "Google Chrome", "Mail", "Maps", "Messages", "Music", "Notes",
+                 "Obsidian", "Photos", "Reminders", "Safari", "Stickies", "System Settings", "Terminal", "TextEdit")
+        return {n: Path(n) for n in usual}
 
     def focus(self):
         e = self.page.evaluate("""() => { const e = document.activeElement, r = e.getBoundingClientRect();

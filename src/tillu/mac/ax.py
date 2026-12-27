@@ -116,6 +116,14 @@ def _front_window(app):
     return _get(app, "AXFocusedWindow") or _get(app, "AXMainWindow")
 
 
+def title(pid: int) -> str:
+    """The title of the window that `controls` reads."""
+    app = AS.AXUIElementCreateApplication(pid)
+    AS.AXUIElementSetMessagingTimeout(app, 0.25)
+    front = _front_window(app)
+    return _text(_get(front, "AXTitle")) if front is not None else ""
+
+
 def window(pid: int) -> Rect | None:
     """Where the window is that `controls` reads, or None when the app has none or does not say."""
     app = AS.AXUIElementCreateApplication(pid)

@@ -2,6 +2,12 @@
 name: Mac check
 on:
   workflow_dispatch:
+    inputs:
+      os:
+        description: xcode-27 is macOS 27, the others are macOS 26 and 15
+        type: choice
+        options: [xcode-27, macos-26, macos-15]
+        default: xcode-27
   push:
     branches: [mac-check]
 concurrency:
@@ -11,8 +17,8 @@ permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-15
-    timeout-minutes: 50
+    runs-on: ${{ inputs.os || 'xcode-27' }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - name: Install, with the 4B screen model
@@ -64,6 +70,14 @@ jobs:
         run: |
           set -o pipefail
           uv run --no-dev python evals/mac_system.py out 2>&1 | tee out/system-checks.txt
+      - name: Clicks, and staying in the app that was asked for
+        if: always()
+        timeout-minutes: 6
+        run: uv run --no-dev python evals/mac_new.py out 2>&1 | tee out/new.txt | cut -c1-600; exit ${PIPESTATUS[0]}
+      - name: New requests with the real model, from another app
+        if: always()
+        timeout-minutes: 35
+        run: uv run --no-dev python evals/mac_new.py out sticky note reminder sum 2>&1 | tee out/new-model.txt | cut -c1-600; exit ${PIPESTATUS[0]}
       - name: The app itself
         if: always()
         run: |

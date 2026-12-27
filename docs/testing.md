@@ -114,6 +114,8 @@ uv run --with playwright playwright install chromium   # once
 uv run --with playwright python evals/run.py --model hf.co/mradermacher/Holo-3.1-4B-GGUF:Q4_K_M
 uv run python evals/mac_check.py out                   # on a Mac. It takes over the mouse for a minute
 uv run python evals/mac_system.py out                  # on a Mac: volume, dark mode, dictation, login
+uv run python evals/mac_new.py out                     # on a Mac: clicks, and staying in the app, with another one in front
+uv run python evals/mac_new.py out sticky note sum     # on a Mac: the same with the screen model, on requests it was not built for
 ```
 
 *Actions > Mac check > Run workflow* does all of it on a cloud Mac.

@@ -33,8 +33,12 @@ git clone https://github.com/tarunpatnala/tillu ~/tillu && cd ~/tillu && bash in
 The installer asks before it adds anything, downloads the models and builds the app. Then:
 
 1. Allow the microphone when macOS asks.
-2. Turn on Tillu in System Settings > Privacy & Security, under **Screen & System Audio Recording** and **Accessibility**.
-3. Quit Tillu from the menu bar and open it again.
+2. In System Settings > Privacy & Security, turn on Tillu on two pages:
+   - **Screen & System Audio Recording**
+   - The page that lets it click and type. Its name depends on your macOS:
+     **System & App Protection Override** from 27.3 on (only Tillu, not "Bypass System Protections"),
+     **Device Control and Data Access** on 27.0 to 27.2, and **Accessibility** before that.
+3. Tillu opens again by itself once both are on. If it does not, quit it from the menu bar and open it.
 
 Keep the folder out of Desktop, Documents and Downloads, because macOS guards those. Stuck? See
 [settings and troubleshooting](docs/settings.md). It also says how to [uninstall](docs/settings.md#uninstall) Tillu.

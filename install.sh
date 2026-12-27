@@ -52,7 +52,9 @@ cat <<'T'
 macOS now asks for the microphone: allow it, so that Tillu hears its name. Then turn on Tillu under
 System Settings > Privacy & Security in:
   1. Screen & System Audio Recording
-  2. Accessibility. On macOS 27.0 to 27.2 it is called Device Control and Data Access. From 27.3 it is
-     System & App Protection Override: choose only Tillu there, not "Bypass System Protections".
-Then quit Tillu from the menu bar and open it again.
+  2. The page that lets it click and type:
+     - macOS 27.3 or later: System & App Protection Override. Choose only Tillu, not "Bypass System Protections".
+     - macOS 27.0 to 27.2: Device Control and Data Access
+     - before that: Accessibility
+Tillu opens again by itself once both are on.
 T

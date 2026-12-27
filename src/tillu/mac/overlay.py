@@ -340,7 +340,8 @@ class Panels(NSObject):
     @objc.python_method
     def open_card(self, bounds: Rect, question: str, done) -> None:
         self.close_card(False)
-        w, h = 460, 156 + 19 * max(0, question.count("\n") - 3)  # room for more than four lines
+        lines = sum(1 + len(line) // 52 for line in question.split("\n"))
+        w, h = 460, 156 + 19 * max(0, lines - 4)  # there is room for four
         rect = cocoa_rect(Rect(bounds.x + (bounds.w - w) / 2, bounds.y + bounds.h * 0.24, w, h))
         self.card, glass = self._glass(rect, NSStatusWindowLevel)
         self.card_done = done

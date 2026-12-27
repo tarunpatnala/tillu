@@ -118,6 +118,11 @@ def is_guide(text: str) -> bool:
     return bool(_GUIDE.match(normalise(text)))
 
 
+def asks_the_way(text: str) -> bool:
+    """A question that is answered where the user is, unlike "what's on my calendar", which means looking there."""
+    return bool(re.match(r"(?:show me )?(?:how|where|which|why|explain|point)\b", normalise(text)))
+
+
 def unsaid(text: str) -> str | None:
     """What this request asks to write without saying the words for it, such as "note"."""
     m = _UNSAID.fullmatch(normalise(text))

@@ -40,6 +40,12 @@ Examples
 "Email Sam the report", then "and copy in Jo": Email Sam the report and copy in Jo
 "Play some jazz", then "close this window": Close this window"""
 
+PICK = """You choose the Mac app in which a user's request is to be carried out. Reply with one JSON object: "app" is one name from the list of installed apps.
+- A new note, message, e-mail, event, reminder, timer or calculation belongs in the app made for that, whatever is open now.
+- Looking something up, booking and ordering belong in the browser.
+- Everything about what the user is looking at, such as a page, a video, a file, a text or a button, stays in the app that is open now.
+Installed apps: """
+
 MAX_ELEMENTS = 60
 # These say nothing about which control is meant.
 SMALL_WORDS = frozenset("a an and are as at be by can could do for from have i in into is it its me my no not now of off on or"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import platform
 import subprocess
 import threading
 import time
@@ -99,7 +100,7 @@ class TilluApp(NSObject):
         self.bounds = None
         self.busy = False
         self.recording = False
-        self.updating = False
+        self.updating = self.waiting_for_permission = False
         self.updater = update.Updater()
         self.speech = None
         self.listener = None
@@ -124,14 +125,15 @@ class TilluApp(NSObject):
                                   self.cfg.words, self.driver.apps)
         _, self.bounds = capture.display_under_pointer()
         self.overlay.cover(self.bounds)
-        missing = permissions.missing(prompt=True)
+        missing = permissions.missing(self.driver.works, prompt=True)
         self.tap = EventTap(self.cfg.hotkey, lambda what: AppHelper.callAfter(self.hotkey, what), self.escape, self.takeover,
                             self.watching)
         if not self.tap.start():
-            missing = missing or ["Accessibility"]
+            missing = missing or [permissions.control_page()]
+        log.warning("macOS %s, not allowed: %s", platform.mac_ver()[0], ", ".join(missing) or "nothing")
         if missing:
-            self.overlay.caption(f"Tillu needs {' and '.join(missing)}. Turn it on in System Settings > "
-                                 "Privacy & Security, then quit and open Tillu again.", linger=30)
+            self.offer_settings(f"I can't work yet. Turn on Tillu in System Settings > Privacy & Security, under "
+                                f"{' and '.join(missing)}.")
         else:
             say = "Say “Tillu” and what you want, or hold" if self.cfg.listen else "Hold"
             self.overlay.caption(f"Ready. {say} {self.key_name()} to talk. Tap it to type.", linger=6)
@@ -160,6 +162,45 @@ class TilluApp(NSObject):
             self.agent.llm.warm()
         except ModelError as e:
             AppHelper.callAfter(self.overlay.caption, str(e), 15)
+
+    @objc.python_method
+    def offer_settings(self, why: str):
+        """Say what macOS does not allow, and open the page with the switch. Tillu opens again once it is on."""
+        if self.panels.card is not None:
+            return
+
+        def answered(yes: bool):
+            if yes:
+                subprocess.Popen(["/usr/bin/open", permissions.settings_url()])
+                self.overlay.caption("I'll open again by myself once Tillu is on.", 30)
+
+        self.overlay.hide()
+        self.panels.open_card(self.current_bounds(), f"{why}\n\nOpen System Settings?", answered)
+        if not self.waiting_for_permission:
+            self.waiting_for_permission = True
+            threading.Thread(target=self.wait_for_permission, daemon=True).start()
+
+    @objc.python_method
+    def wait_for_permission(self):
+        if not permissions.missing(self.driver.works):  # something else is wrong, and opening again would not help
+            self.waiting_for_permission = False
+            return
+        while permissions.missing(self.driver.works):
+            time.sleep(2)
+        AppHelper.callAfter(self.allowed)
+
+    @objc.python_method
+    def allowed(self):
+        """What was refused at the start works only in a new run."""
+        if self.in_use():
+            AppHelper.callLater(1, self.allowed)
+        elif in_own_app():
+            reopen(own_app(), os.getpid())
+            NSApplication.sharedApplication().terminate_(None)
+        else:
+            self.waiting_for_permission = False
+            self.panels.close_card(False)
+            self.overlay.caption("That works now. Quit Tillu and start it again.", 15)
 
     @objc.python_method
     def starting_ollama(self):
@@ -466,7 +507,10 @@ class TilluApp(NSObject):
     def work(self, text: str) -> Result | None:
         self.sound.up(wait=True)  # before the task, which may set the volume itself, and never after it began
         try:
-            return self.agent.run(text)
+            result = self.agent.run(text)
+            if result is not None and result.refused:
+                AppHelper.callAfter(self.offer_settings, result.text)
+            return result
         except Exception as e:
             log.exception("task failed")
             self.ui.finished(f"Something broke: {e}", False)
