@@ -192,6 +192,39 @@ def test_images_are_only_sent_when_given(server):
     assert handler.sent[-1]["messages"][1]["images"] == ["eA=="]
 
 
+@pytest.mark.parametrize("name", [
+    "Clear History", "Clear all recent searches", "Clear browsing data", "Close without saving", "Cancel subscription",
+    "Cancel my booking", "Leave group", "Leave", "Archive", "Turn off Find My", "Disable two-factor", "Eject",
+    "Join meeting", "End call", "Place order", "Order now", "Book", "Book a table", "Start your free trial",
+    "Forget This Network", "Unpair", "Report spam", "Force Quit", "Restore Defaults", "Delete account permanently",
+])
+def test_buttons_that_need_an_ok(name):
+    for role in ("button", "link", ""):
+        verdict = safety.check(Action("click", target="it"), FakeDriver().frame(), config.Config(), name, role=role)
+        assert verdict.decision == "ask"
+
+
+@pytest.mark.parametrize("name", [
+    "Sort order", "Order by date", "Order history", "The Book Thief (2013) Trailer", "Address Book", "Order in the Court",
+    "Call of Duty", "Clear", "Clear search", "Cancel", "Leave a comment", "Internet Archive", "Turn off subtitles",
+    "Weekly report", "Notebook", "Allowance", "Postcode", "Reordering",
+])
+def test_harmless_names_that_look_risky(name):
+    assert safety.check(Action("click", target=name), FakeDriver().frame(), config.Config(), name).decision == "allow"
+
+
+@pytest.mark.parametrize("name,role,decision", [
+    ("Don't Buy This Car Before You Watch This", "link", "allow"),
+    ("Don't Buy This Car Before You Watch This", "button", "ask"),
+    ("Priya Nair Friday lunch Please confirm by noon", "row", "allow"),
+    ("Unsubscribe from all emails of this sender", "link", "ask"),
+    ("Click here to unsubscribe from this list", "link", "ask"), ("Buy now", "link", "ask"),
+])
+def test_long_titles_are_content_and_not_commands(name, role, decision):
+    action = Action("click", target=name)
+    assert safety.check(action, FakeDriver().frame(), config.Config(), name, role=role).decision == decision
+
+
 RETURN, SEND = Action("press", keys=("enter",)), Action("type", text="on my way", enter=True)
 
 

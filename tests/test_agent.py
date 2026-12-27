@@ -308,3 +308,11 @@ def test_return_alone_in_a_web_chat_asks_too():
     d.field = Element("text area", "Message", Rect(0, 0, 200, 30), "on my way", True)
     r, *_ = run("and off it goes", [{"thought": "t", "action": "press", "keys": "enter"}], driver=d, ui=ui)
     assert not r.ok and d.calls == [] and "may send" in ui.questions[0]
+
+
+@pytest.mark.parametrize("role, asks", [("link", False), ("button", True)])
+def test_a_video_with_a_risky_word_in_its_title_opens_without_asking(button, role, asks):
+    title = "Why nobody should ever buy this car"
+    d, ui = FakeDriver("Safari", [button(title, 550, 285, 200, 30, role=role)]), FakeUI(yes=False)
+    run("open the first video here", [click(title), done()], driver=d, ui=ui)
+    assert bool(ui.questions) is asks

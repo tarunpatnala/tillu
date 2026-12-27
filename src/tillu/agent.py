@@ -342,7 +342,8 @@ class Agent:
             x, y, label = snap(a, frame) if a.kind != "scroll" else (*frame.to_screen(a.x, a.y), "")
         if a.kind == "type" and (why := self._typing_problem(x, y, frame)):
             return f"Not done: {why}."
-        verdict = safety.check(a, frame, self.cfg, label, self.request, self._field(a, x, y, frame))
+        role = next((e.role for e in frame.elements if label and e.label == label and e.rect.contains(x, y)), "")
+        verdict = safety.check(a, frame, self.cfg, label, self.request, self._field(a, x, y, frame), role)
         self._write(verdict=verdict.decision, reason=verdict.reason, at=[round(x), round(y)], element=label)
         if verdict.decision == safety.BLOCK:
             return f"Not done: {verdict.reason}."

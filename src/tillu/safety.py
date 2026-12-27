@@ -15,10 +15,22 @@ ALLOW, ASK, BLOCK = "allow", "ask", "block"
 
 # Whole words on a control whose effect cannot be undone or reaches other people.
 RISKY = re.compile(
-    r"\b(send|submit|post|publish|tweet|reply all|share|invite|call|delete|erase|remove|discard|empty (?:trash|bin)"
-    r"|move to (?:trash|bin)|uninstall|reset|format (?:disk|drive|volume)|pay|buy|purchase|order|checkout|check out|book"
-    r"|subscribe|unsubscribe|donate|transfer|withdraw|confirm|approve|authori[sz]e|allow|deny|block|trust|grant|agree"
-    r"|accept|sign out|log ?out|shut down|restart|deploy|merge|don.t save|replace|overwrite|install|unlock)\b", re.I)
+    r"\b(send|submit|post|publish|tweet|reply all|share|invite|call(?! of\b)|hang up|(?:join|end) (?:call|meeting|now)"
+    r"|delete|erase|remove|discard|wipe|permanently|empty (?:trash|bin)|move to (?:trash|bin)|uninstall|reset|eject|unpair"
+    r"|clear (?:\w+ )?(?:all|everything|history|data|cache|cookies|recents?|list|chats?|conversations?|logs?|storage)"
+    r"|format (?:disk|drive|volume)|restore (?:defaults|backup|from)|forget (?:this|network|device)|without saving"
+    r"|don.t save|replace|overwrite|pay|buy|purchase|checkout|check out|donate|transfer|withdraw"
+    r"|start (?:\w+ )?(?:free )?trial|subscribe|unsubscribe"
+    r"|(?<!sort )(?<!reading )order(?! (?:by|of|in|history|status|number|details)\b)"
+    r"|book(?= (?:now|an?|the|your|this|it|online|appointment|tickets?|table|room|flights?|hotel|trip)\b)|^book$"
+    r"|cancel (?:\w+ )?(?:subscription|plan|membership|order|booking|reservation|appointment|account|trial)"
+    r"|confirm|approve|authori[sz]e|allow|deny|block|unfriend|trust|grant|revoke|agree|accept"
+    r"|report (?:abuse|spam|junk|user|post)|(?<!\w )archive|leave(?! an? (?:comment|reply|review|message)\b)"
+    r"|(?:turn off|disable|deactivate) (?:\w+ )?(?:account|find my|filevault|firewall|backups?|two.factor|2fa|passcode)"
+    r"|deactivate|terminate|force quit|sign out|log ?out|shut down|restart|deploy|merge|install|unlock)\b", re.I)
+# Titles, not commands: a link to "Don't Buy This Car" buys nothing.
+_CONTENT = {"link", "row", "cell", "image"}
+_INVITES = re.compile(r"(?:click|tap|press)(?: here)? to ", re.I)
 _ADDRESS = re.compile(r"https?://\S+|[a-z0-9-]+(?:\.[a-z0-9-]+)+[/?]\S*", re.I)
 # Return sends in these. Some are web apps saved to the Dock, which have the name of their site.
 CHAT_APPS = {"messages", "mail", "slack", "whatsapp", "telegram", "discord", "microsoft teams", "teams", "signal",
@@ -57,6 +69,13 @@ def _named(url: str, request: str) -> bool:
     return bool(site) and re.search(rf"\b{re.escape(site)}\b", request, re.I) is not None
 
 
+def _risky(name: str, role: str) -> bool:
+    """Is this the name of something that needs an OK? In the long name of a link or a row, only the start counts."""
+    if role in _CONTENT and len(name.split()) > 5 and not _INVITES.match(name):
+        return RISKY.match(name) is not None
+    return RISKY.search(name) is not None
+
+
 def _may_send(frame: Frame, field: str | None) -> bool:
     """Could Return send something from here? `field` is the name of the text field in use, None when there is none.
 
@@ -70,9 +89,10 @@ def _may_send(frame: Frame, field: str | None) -> bool:
 
 
 def check(action: Action, frame: Frame, cfg: Config, element_label: str = "", request: str = "",
-          field: str | None = None) -> Verdict:
+          field: str | None = None, role: str = "") -> Verdict:
     """`element_label` is what the system says sits under the pointer, which may differ from the model's claim.
 
+    `role` is what kind of control that is, "" when the system does not know it.
     `field` is the name of the text field that Return would go to, "" when it has none, None when no field is in use.
     """
     app = frame.app or "this app"
@@ -97,8 +117,7 @@ def check(action: Action, frame: Frame, cfg: Config, element_label: str = "", re
     if _in(frame.app, cfg.ask_in_apps):
         return Verdict(ASK, f"{app} is on your ask-first list")
     if action.kind in {"click", "double_click", "right_click", "drag"}:
-        hit = RISKY.search(element_label) or RISKY.search(action.target)
-        if hit:
+        if _risky(element_label, role) or _risky(action.target, role):
             return Verdict(ASK, f"“{element_label or action.target}” may not be undoable")
     if action.kind == "press":
         why = RISKY_COMBOS.get(action.keys)
