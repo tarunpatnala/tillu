@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import logging
 import re
+import tempfile
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
+
+from .spelling import corrected, distance
 
 RATE = 16000
 log = logging.getLogger("tillu")
@@ -148,8 +151,9 @@ class Recorder:
 
 
 class Transcriber:
-    def __init__(self, model: str, language: str, download: bool = False):
+    def __init__(self, model: str, language: str, download: bool = False, words: list[str] | None = None):
         self.name, self.language, self.download = model, language, download
+        self.words = ", ".join(words) + "." if words else ""
         self._model = None
         self._lock = threading.Lock()
 
@@ -166,8 +170,9 @@ class Transcriber:
         """`hint` is an example of what may be said. Whisper then spells the names in it the same way."""
         if len(audio) < RATE * 0.3 or float(np.abs(audio).max()) < 0.004:
             return ""
+        told = f"{hint or ''} {self.words}".strip() or None  # the words come last, because the end of a hint counts most
         segments, _ = self.load().transcribe(audio, language=self.language, beam_size=1, vad_filter=hint is None,
-                                             condition_on_previous_text=False, initial_prompt=hint)
+                                             condition_on_previous_text=False, initial_prompt=told)
         return " ".join(s.text.strip() for s in segments).strip()
 
 
@@ -180,8 +185,8 @@ class Scribe:
     REPO = "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8"
     FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 
-    def __init__(self, download: bool = False):
-        self.download = download
+    def __init__(self, download: bool = False, words: list[str] | None = None):
+        self.download, self.words = download, words or []
         self._model = None
         self._lock = threading.Lock()
 
@@ -193,10 +198,26 @@ class Scribe:
 
                 folder = Path(snapshot_download(self.REPO, allow_patterns=self.FILES, local_files_only=not self.download))
                 encoder, decoder, joiner, tokens = (str(folder / f) for f in self.FILES)
-                self._model = sherpa_onnx.OfflineRecognizer.from_transducer(
-                    encoder=encoder, decoder=decoder, joiner=joiner, tokens=tokens, num_threads=4,
-                    model_type="nemo_transducer")
+                with tempfile.TemporaryDirectory() as extra:
+                    self._model = sherpa_onnx.OfflineRecognizer.from_transducer(
+                        encoder=encoder, decoder=decoder, joiner=joiner, tokens=tokens, num_threads=4,
+                        model_type="nemo_transducer", **self._favour(Path(tokens), Path(extra)))
             return self._model
+
+    def _favour(self, tokens: Path, folder: Path) -> dict:
+        """Settings that make it lean towards your words. For that it needs its word pieces in order, most common first.
+
+        With 4 paths, the default, it sometimes dropped the word after one of yours.
+        """
+        if not self.words:
+            return {}
+        pieces = [line.rsplit(" ", 1) for line in tokens.read_text("utf-8").split("\n") if line]
+        known = {piece for piece, _ in pieces}
+        words = [w for w in self.words if set(w.replace(" ", "")) <= known]  # one it cannot write would switch off all
+        (folder / "pieces").write_text("".join(f"{piece}\t-{place}\n" for piece, place in pieces), "utf-8")
+        (folder / "words").write_text("\n".join(words) + "\n", "utf-8")
+        return {"decoding_method": "modified_beam_search", "max_active_paths": 8, "hotwords_file": str(folder / "words"),
+                "hotwords_score": 3.0, "modeling_unit": "bpe", "bpe_vocab": str(folder / "pieces")} if words else {}
 
     def text(self, audio: np.ndarray) -> str:
         if len(audio) < RATE * 0.3 or float(np.abs(audio).max()) < 0.004:
@@ -212,12 +233,16 @@ class Scribe:
 
 
 class Speech:
-    """What you said, from two models. `makes_sense` scores a wording, and settles it when they differ."""
+    """What you said, from two models. `makes_sense` scores a wording, and settles it when they differ.
 
-    def __init__(self, whisper: str, language: str, accurate: bool = True, makes_sense: Callable[[str], int] = lambda _t: 0):
-        self.makes_sense = makes_sense
-        self.whisper = Transcriber(whisper, language)
-        self.scribe = Scribe() if accurate and language == "en" else None
+    `words` are names you use often, which both models would otherwise write as ordinary words.
+    """
+
+    def __init__(self, whisper: str, language: str, accurate: bool = True, makes_sense: Callable[[str], int] = lambda _t: 0,
+                 words: list[str] | None = None):
+        self.makes_sense, self.words = makes_sense, words or []
+        self.whisper = Transcriber(whisper, language, words=words)
+        self.scribe = Scribe(words=words) if accurate and language == "en" else None
 
     def load(self) -> None:
         self.whisper.load()
@@ -227,7 +252,7 @@ class Speech:
         if self.scribe is None:
             return ""
         try:
-            return self.scribe.text(audio)
+            return corrected(self.scribe.text(audio), self.words)
         except Exception as e:  # not downloaded or not installed: fall back to Whisper
             log.warning("Parakeet is not there, so Whisper does all of it. Run: tillu setup --no-app (%s)", e)
             self.scribe = None
@@ -238,13 +263,14 @@ class Speech:
         text = self._write(audio)
         if text and self.makes_sense(text):
             return text  # no need to wait for the slower one
-        return self._pick(text, self.whisper.text(audio))
+        return self._pick(text, corrected(self.whisper.text(audio), self.words))
 
     def request(self, audio: np.ndarray) -> str | None:
         """What follows the name, "" when nothing does, None when Whisper did not hear the name."""
         from .wake import HINT, after_name
 
         request = after_name(self.whisper.text(audio, hint=HINT))
+        request = request and corrected(request, self.words)
         return request and self._pick(reworded(request, self._write(audio)), request)
 
     def _pick(self, scribe: str, whisper: str) -> str:
@@ -262,20 +288,10 @@ def reworded(request: str, better: str) -> str:
     want, words = _plain(request), better.split()
     if not want or not words:
         return ""
-    cost, cut = min((_distance(want, _plain(" ".join(words[k:]))), k) for k in range(min(7, len(words))))
+    cost, cut = min((distance(want, _plain(" ".join(words[k:]))), k) for k in range(min(7, len(words))))
     # Mostly different words: the two models disagree too much to align.
     return "" if cost > 0.6 * len(want) else " ".join(words[cut:]).strip(" ,.!?-")
 
 
 def _plain(text: str) -> list[str]:
     return re.sub(r"[^a-z0-9 ]", "", text.lower()).split()
-
-
-def _distance(a: list[str], b: list[str]) -> int:
-    """Words to change, add or drop to get from one to the other."""
-    row = list(range(len(b) + 1))
-    for i, x in enumerate(a, 1):
-        before, row[0] = row[0], i
-        for j, y in enumerate(b, 1):
-            before, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, before + (x != y))
-    return row[-1]

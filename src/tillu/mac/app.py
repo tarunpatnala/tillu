@@ -117,7 +117,8 @@ class TilluApp(NSObject):
         start = Starter(self.cfg.ollama_url, lambda: AppHelper.callAfter(self.starting_ollama))
         llm = Ollama(self.cfg.ollama_url, self.cfg.model, self.cfg.context, start=start)
         self.agent = Agent(self.driver, llm, self.ui, self.cfg, LOG_DIR)
-        self.transcriber = Speech(self.cfg.whisper_model, self.cfg.language, self.cfg.accurate, self.agent.makes_sense)
+        self.transcriber = Speech(self.cfg.whisper_model, self.cfg.language, self.cfg.accurate, self.agent.makes_sense,
+                                  self.cfg.words)
         _, self.bounds = capture.display_under_pointer()
         self.overlay.cover(self.bounds)
         missing = permissions.missing(prompt=True)

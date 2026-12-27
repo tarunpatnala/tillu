@@ -189,7 +189,7 @@ def cmd_hear(cfg, _args) -> int:
     from .voice import Mic, Speech
     from .wake import HINT, Detector, Listener
 
-    speech, done = Speech(cfg.whisper_model, cfg.language, cfg.accurate), queue.SimpleQueue()
+    speech, done = Speech(cfg.whisper_model, cfg.language, cfg.accurate, words=cfg.words), queue.SimpleQueue()
     speech.load()
     listener = Listener(Detector(), lambda: print("\n● heard the name, go on…"), done.put, cfg.sensitivity)
     mic = Mic(cfg.microphone)

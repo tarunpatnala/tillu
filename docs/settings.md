@@ -12,6 +12,7 @@ microphone = ""          # part of a name, "system" for the one macOS uses, or e
 accurate = true          # write requests down with Parakeet as well as Whisper. English only
 whisper_model = "small.en"
 language = "en"          # for other languages, also set whisper_model = "small"
+words = []               # names you say often, such as ["Doomsday", "Priya Sharma"]
 speak = false            # read answers aloud
 keep_logs = 14           # days to keep the logs of your requests. 0 keeps them all
 max_edge = 1280          # longest side of the screenshot. 960 is faster, 1600 reads small text better
@@ -21,6 +22,9 @@ ask_in_apps = ["Terminal", "iTerm2", "Ghostty", "Warp", "kitty", "Script Editor"
 blocked_apps = ["Passwords", "Keychain Access", "1Password", "Bitwarden", "KeePassXC", "Dashlane"]
 ```
 
+- **`words`**: people, films, places or notes that come out as ordinary words. Tillu listens for them, and writes the name
+  where it heard something that sounds almost the same: "doom's tray" becomes "Doomsday". A name of less than 8 letters
+  has to sound the same, because short ones are too close to other words. Leave ordinary words out of this list.
 - **`ask_in_apps`**: every action in these waits for your approval. Take "System Settings" out if that gets tiresome.
 - **`blocked_apps`**: Tillu never acts in these.
 
