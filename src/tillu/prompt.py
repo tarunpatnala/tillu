@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from .driver import Element, Frame
 
 ACT = """You operate a Mac for its user. Each turn you see one screenshot and reply with one JSON object: the single next action.
@@ -39,6 +41,34 @@ Examples
 "Play some jazz", then "close this window": Close this window"""
 
 MAX_ELEMENTS = 60
+# These say nothing about which control is meant.
+SMALL_WORDS = frozenset("a an and are as at be by can could do for from have i in into is it its me my no not now of off on or"
+                        " please so that the them then there this to up want was with would you your".split())
+
+
+def _words(text: str) -> set[str]:
+    """The words that matter, without simple endings, so that "comments" and "comment" are one word."""
+    found = [w for w in re.findall(r"\w+", text.lower()) if w not in SMALL_WORDS and (len(w) > 1 or w.isdigit())]
+    return {re.sub(r"(?<=\w{3})(?:(?:ing|ed|e)s?|s)$", "", re.sub(r"ies?$", "y", w)) for w in found}
+
+
+def _chosen(task: str, elements: list[Element]) -> list[Element]:
+    """The controls to tell the model about, in the order they came.
+
+    They are read from the outside in, so on a long page the first ones are menus and toolbars.
+    """
+    if len(elements) <= MAX_ELEMENTS:
+        return elements
+    about = _words(task)
+
+    def rank(i: int) -> tuple:
+        e = elements[i]
+        shared = about & _words(e.label if e.secure else f"{e.label} {e.value}")
+        writable = "text" in e.role or e.role in {"search field", "combo box"}
+        return not e.focused, -len(shared), not writable, e.role == "menu", i
+
+    best = sorted(range(len(elements)), key=rank)[:MAX_ELEMENTS]
+    return [elements[i] for i in sorted(best)]
 
 
 def _element_line(e: Element, frame: Frame) -> str:
@@ -58,7 +88,7 @@ def user_message(task: str, frame: Frame, steps: list[str], notes: list[str]) ->
     if frame.app:
         parts.append(f"App in front: {frame.app}" + (f", window “{frame.window[:80]}”" if frame.window else ""))
     if frame.elements:
-        lines = [_element_line(e, frame) for e in frame.elements[:MAX_ELEMENTS]]
+        lines = [_element_line(e, frame) for e in _chosen(task, frame.elements)]
         parts.append("Controls macOS reports, with their exact centres:\n" + "\n".join(lines))
     if steps:
         first = max(0, len(steps) - 12)

@@ -47,8 +47,8 @@ def page(fake):
     """A video page: the player's buttons sit deeper than a long list of comments."""
     bar = node("AXGroup", children=[node("AXButton", "Pause (k)"), node("AXButton", "Full screen (f)", x=700)])
     comments = node("AXGroup", children=[node("AXButton", f"Like comment {n}") for n in range(190)])
-    replies = node("AXGroup", children=[node("AXLink", f"Reply {n}") for n in range(110)])
-    window = node("AXWindow", "Trailer - YouTube", [comments, replies, nested(bar, 6), nested(comments, 9)])
+    replies = [node("AXGroup", children=[node("AXLink", f"Reply {n}") for n in range(110)]) for _ in range(3)]
+    window = node("AXWindow", "Trailer - YouTube", [comments, *replies, nested(bar, 6), nested(comments, 9)])
     fake.app = {"AXFocusedWindow": window}
 
 
@@ -56,7 +56,16 @@ def test_the_usual_look_stops_before_a_deep_player(ax):
     fake, module = ax
     page(fake)
     title, found = module.controls(1, SCREEN)
-    assert title == "Trailer - YouTube" and len(found) == 80 and not video.player(found).buttons
+    assert title == "Trailer - YouTube" and len(found) == 400 and not video.player(found).buttons
+
+
+def test_a_long_page_is_read_past_its_menus_and_links(ax):
+    fake, module = ax
+    menus = [node("AXMenuBarItem", f"Menu {n}") for n in range(12)]
+    links = node("AXGroup", children=[node("AXLink", f"Link {n}") for n in range(120)])
+    fake.app = {"AXMenuBar": node("AXMenuBar", children=menus),
+                "AXFocusedWindow": node("AXWindow", "News", [links, nested(node("AXButton", "Subscribe"), 5)])}
+    assert module.controls(1, SCREEN)[1][-1].label == "Subscribe"
 
 
 def test_the_longer_look_finds_the_player_and_then_stops(ax):
@@ -65,7 +74,7 @@ def test_the_longer_look_finds_the_player_and_then_stops(ax):
     _, found = module.controls(1, SCREEN, budget=1.5, limit=1000, until=video.finder())
     player = video.player(found)
     assert player.now("play") is True and player.now("full") is False
-    assert found[-1].label == "Full screen (f)" and len(found) == 302
+    assert found[-1].label == "Full screen (f)" and len(found) == 522
 
 
 def test_the_field_in_use_is_named_as_web_pages_name_it(ax):

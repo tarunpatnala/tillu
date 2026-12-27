@@ -97,7 +97,7 @@ def release() -> None:
         _asked.clear()
 
 
-def controls(pid: int, bounds: Rect, budget: float = 0.35, limit: int = 80,
+def controls(pid: int, bounds: Rect, budget: float = 0.35, limit: int = 400,
              until: Callable[[Element], bool] = lambda e: False) -> tuple[str, list[Element]]:
     """(window title, controls) of the app's focused window, within a time budget or until the one looked for."""
     app = AS.AXUIElementCreateApplication(pid)
