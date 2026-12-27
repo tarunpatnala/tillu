@@ -20,6 +20,7 @@ MOST_REPLACED = 300  # characters: longer than any title, shorter than most para
 ONE_LINE = 90  # points: a field no higher than this is a title or a value, even in large type over two lines
 ADDING = re.compile(r"\b(add|append|insert|continue|extend|at the end|after|before)\b", re.I)
 RETURN_KEEPS_IT = {"obsidian", "finder"}  # a new name counts in these only once Return is pressed
+AIMED = {"click", "double_click", "right_click", "drag", "type"}  # these do harm in the wrong place
 
 
 @dataclass
@@ -81,6 +82,16 @@ def _same_name(want: str, e: Element) -> bool:
 def _distance(e: Element, x: float, y: float) -> float:
     r = e.rect
     return max(r.x - x, 0, x - r.x - r.w) + max(r.y - y, 0, y - r.y - r.h)
+
+
+def _name(e: Element) -> str:
+    return e.label or " ".join(e.value.split())[:60]
+
+
+def _under(x: float, y: float, elements: list[Element], name: str = "") -> Element | None:
+    """The control at this point: the one of that name, or else the smallest."""
+    there = [e for e in elements if e.rect.contains(x, y)]
+    return min(there, key=lambda e: (_name(e) != name, e.rect.w * e.rect.h), default=None)
 
 
 class Agent:
@@ -264,7 +275,7 @@ class Agent:
 
     def _act(self, task: str, steps: list[str]) -> Result:
         last_key, repeats, still = None, 0, False
-        errors = 0
+        errors, looked = 0, False
         told: set[str] = set()  # what the model has been told is done already
         notes: list[str] = []
         for _ in range(self.cfg.max_steps):
@@ -304,6 +315,14 @@ class Agent:
                 told.add(state)
                 notes = [f"{why} If every part of the task is done, use done."]
                 continue
+            stale = action.kind in AIMED and not self._still_there(action, frame)
+            if stale and not looked:  # only once in a row, because some pages never stop changing
+                looked = True
+                self._write(stale=action.describe())
+                self._settle()
+                notes = ["The screen changed while you were thinking, so nothing was done. Look at it again."]
+                continue
+            looked = False
             key = action.signature()
             repeats = repeats + 1 if key == last_key and still else 0
             last_key = key
@@ -468,6 +487,39 @@ class Agent:
             return None
         state = f"The video is {video.SAID[which, on]}"
         return f"{state}.", f"{state} already, and “{a.describe()}” would undo that."
+
+    def _still_there(self, a: Action, frame: Frame) -> bool:
+        """Is what this step aims at still where the screenshot showed it? The model thinks for seconds after it was taken.
+
+        A control that only moved is aimed at in its new place.
+        """
+        now = self.driver.peek()
+        if sight.settled(now, frame.fingerprint):
+            return True
+
+        def looks_the_same(x: int, y: int) -> bool:
+            return sight.settled(sight.around(now, x, y), sight.around(frame.fingerprint, x, y))
+
+        if a.kind == "drag" and not looks_the_same(a.to_x, a.to_y):
+            return False
+        x, y, label = snap(a, frame)
+        aimed = _under(x, y, frame.elements, label)
+        if aimed and _name(aimed):
+            def same(e: Element) -> bool:
+                return (e.role, _name(e)) == (aimed.role, _name(aimed))
+
+            seen = self.driver.controls(quick=True)
+            found = [e for e in seen if same(e)]
+            if any(e.rect.contains(x, y) for e in found):
+                return True
+            if len(found) == 1 and a.kind != "drag" and sum(map(same, frame.elements)) == 1:
+                a.x, a.y = frame.to_grid(*found[0].rect.center)
+                frame.elements = seen
+                return True
+            if found or _under(x, y, seen):
+                return False
+        # It has no name, or the quick look missed it.
+        return looks_the_same(*frame.to_grid(x, y))
 
     def _typing_problem(self, x: float, y: float, frame: Frame) -> str:
         if any(e.secure and e.rect.contains(x, y) for e in frame.elements):

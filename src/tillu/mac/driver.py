@@ -77,10 +77,12 @@ class MacDriver:
         img = self.screen.grab(number, bounds)
         return Frame(capture.encode(img), bounds, name, title, elements, self._fingerprint(number, bounds))
 
-    def controls(self) -> list[Element]:
+    def controls(self, quick: bool = False) -> list[Element]:
         app = front_app()
         if not (self.cfg.use_accessibility and app and ax.trusted()):
             return []
+        if quick:
+            return ax.controls(app.processIdentifier(), self.display[1])[1]
         # A long page of comments can use up the usual limits before the player's buttons are reached.
         return ax.controls(app.processIdentifier(), self._follow(app)[1], budget=1.5, limit=1000, until=video.finder())[1]
 

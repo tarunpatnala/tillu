@@ -5,11 +5,12 @@ from __future__ import annotations
 from PIL import Image
 
 GRID = (160, 100)
+TOP = 4  # rows of the menu bar, where the clock ticks
 
 
 def fingerprint(img: Image.Image) -> bytes:
     small = img.convert("L").resize(GRID, Image.Resampling.BOX)
-    return small.crop((0, 4, *GRID)).tobytes()  # without the menu bar, where the clock ticks
+    return small.crop((0, TOP, *GRID)).tobytes()
 
 
 def changed_cells(a: bytes, b: bytes) -> int:
@@ -24,3 +25,11 @@ def settled(a: bytes, b: bytes) -> bool:
 
 def unchanged(a: bytes, b: bytes) -> bool:
     return changed_cells(a, b) == 0
+
+
+def around(seen: bytes, x: int, y: int, reach: int = 4) -> bytes:
+    """The part of a fingerprint around a point on the model's 0-1000 grid, about as large as a button."""
+    wide, high = GRID[0], GRID[1] - TOP
+    column, row = min(x * wide // 1000, wide - 1), min(y * GRID[1] // 1000 - TOP, high - 1)
+    left, right = max(column - reach, 0), min(column + reach + 1, wide)
+    return b"".join(seen[r * wide + left:r * wide + right] for r in range(max(row - reach, 0), min(row + reach + 1, high)))

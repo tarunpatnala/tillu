@@ -38,7 +38,7 @@ class BrowserDriver:
         self.browser.close()
         self.pw.stop()
 
-    def controls(self) -> list[Element]:
+    def controls(self, quick: bool = False) -> list[Element]:
         return self.frame().elements
 
     def peek(self) -> bytes:
