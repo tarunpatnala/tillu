@@ -14,16 +14,20 @@ window.state={video:null,playing:false,full:false,pauses:0,exits:0};
 $('#list').innerHTML=V.map((v,i)=>`<a href="#" aria-label="${v}"><i></i><span>${v}<small>Marvel Entertainment &middot; 118m views</small></span></a>`).join('');
 document.querySelectorAll('#list a').forEach((a,i)=>a.onclick=e=>{e.preventDefault();watch(i,true)});
 function watch(i,loading){state.video=i;$('#list').style.display='none';$('#watch').className='on';$('h1').textContent=V[i];document.title=V[i]+' - YouTube';
-ready=!loading;$('#bar').style.display=ready?'flex':'none';$('#big').style.display=ready?'none':'block';if(loading)setTimeout(()=>{ready=true;$('#big').style.display='none';$('#bar').style.display='flex';state.playing=true;draw()},2500);draw()}
-function toggle(){if(!ready)return;state.playing=!state.playing;if(!state.playing)state.pauses++;draw()}
-function fill(){state.full=!state.full;if(!state.full)state.exits++;p.classList.toggle('full',state.full);draw()}
+ready=!loading;$('#bar').style.display=ready?'flex':'none';$('#big').style.display=ready?'none':'block';if(loading)setTimeout(()=>{ready=true;$('#big').style.display='none';$('#bar').style.display='flex';state.playing=true;label()},2500);label()}
+function toggle(){if(!ready)return;state.playing=!state.playing;if(!state.playing)state.pauses++;label()}
+const inside=()=>document.fullscreenElement||document.webkitFullscreenElement;
+function fill(){if(inside())(document.exitFullscreen||document.webkitExitFullscreen).call(document);else(p.requestFullscreen||p.webkitRequestFullscreen).call(p)}
+document.onfullscreenchange=document.onwebkitfullscreenchange=()=>{const now=!!inside();if(now===state.full)return;state.full=now;if(!now)state.exits++;p.classList.toggle('full',now);label()};
 $('canvas').onclick=$('#big').onclick=$('#play').onclick=toggle;$('#full').onclick=fill;
 document.onmousemove=()=>{seen=Date.now()};document.onkeydown=e=>{if(e.target.tagName==='INPUT'||e.metaKey||e.ctrlKey)return;if(e.key==='k'||e.key===' ')toggle();if(e.key==='f'||e.key==='Escape'&&state.full)fill()};
+// The names change only when the player does. A server that serves this page is told how the player really is.
+function label(){$('#play').textContent=state.playing?'\u23F8':'\u25B6';$('#play').ariaLabel=state.playing?'Pause (k)':'Play (k)';$('#full').textContent=state.full?'\u2921':'\u26F6';$('#full').ariaLabel=state.full?'Exit full screen keyboard shortcut f':'Full screen (f)';
+draw();if(location.protocol==='http:')fetch(`/state?play=${state.playing}&full=${state.full}`)}
 function draw(){if(!ready){c.fillStyle='#000';c.fillRect(0,0,860,484);return}
 const g=c.createLinearGradient(0,0,860,484);g.addColorStop(0,`hsl(${t*9%360} 45% 22%)`);g.addColorStop(1,'#0a0a12');c.fillStyle=g;c.fillRect(0,0,860,484);
 for(let k=0;k<3;k++){const x=(t*70+k*300)%1000-80;c.fillStyle=`hsl(${30+k*12} 40% ${45-k*8}%)`;c.beginPath();c.arc(x,190+k*30,52,0,7);c.fill();c.fillRect(x-60,240+k*30,120,260)}
-$('#play').textContent=state.playing?'\u23F8':'\u25B6';$('#play').ariaLabel=state.playing?'Pause (k)':'Play (k)';$('#full').textContent=state.full?'\u2921':'\u26F6';$('#full').ariaLabel=state.full?'Exit full screen keyboard shortcut f':'Full screen (f)';
-$('#time').textContent=`0:${String(Math.floor(t)%60).padStart(2,'0')} / 3:15`;$('#bar').style.opacity=!state.playing||Date.now()-seen<3000?1:0}
+const at=`0:${String(Math.floor(t)%60).padStart(2,'0')} / 3:15`;if($('#time').textContent!==at)$('#time').textContent=at;$('#bar').style.opacity=!state.playing||Date.now()-seen<3000?1:0}
 if(location.hash)watch(0,location.hash==='#loading');
 setInterval(()=>{if(state.playing){t+=.05;draw()}},50);
 </script>

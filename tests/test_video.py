@@ -1,8 +1,9 @@
 import pytest
 from conftest import FakeDriver, FakeModel, FakeUI
+from PIL import Image
 from test_agent import click, done, run
 
-from tillu import video
+from tillu import sight, video
 from tillu.agent import Agent
 from tillu.config import Config
 from tillu.driver import Element, Rect
@@ -134,10 +135,10 @@ def test_without_a_player_the_model_or_the_window_takes_over():
     assert d.calls == [("press", "cmd", "ctrl", "f")]
 
 
-def test_a_button_that_does_nothing_is_tried_twice_then_the_model_has_its_say():
+def test_a_button_that_does_nothing_is_pressed_once_then_the_model_has_its_say():
     d = Player(works=False)
     agent = Agent(d, FakeModel(done("It won't play.")), FakeUI(), Config(), settle=0.1)
-    assert agent.run("Play it").text == "It won't play." and len(d.calls) == 2
+    assert agent.run("Play it").text == "It won't play." and len(d.calls) == 1
 
 
 @pytest.mark.parametrize("request_, want", [
@@ -173,3 +174,105 @@ def test_a_slideshow_that_plays_does_not_hide_a_video_that_is_paused():
 def test_the_search_ends_once_both_buttons_are_found(button):
     found = video.finder()
     assert not found(button("Play", 0, 0)) and not found(button("Exit", 0, 0)) and found(button("Enter Full Screen", 0, 0))
+
+
+class Site(Player):
+    """A results page. The video opens after a click, loads for a few looks, and may start by itself."""
+
+    def __init__(self, starts=True, opens=True):
+        self.open, self.starts, self.opens, self.loading = False, starts, opens, 3
+        super().__init__()
+
+    def read(self):
+        super().read()
+        if not self.open:
+            self.elements = [Element("link", "Avengers: Doomsday | Final Trailer", Rect(200, 200, 300, 40))]
+
+    def controls(self, quick=False):
+        if self.open and self.loading:
+            self.loading -= 1
+            self.playing = self.starts and not self.loading
+            self.read()
+            return self.elements if not self.loading else [Element("button", "Play", Rect(400, 250, 60, 40))]
+        return self.elements
+
+    def click(self, x, y, button="left", count=1):
+        if self.open:
+            return super().click(x, y, button, count)
+        FakeDriver.click(self, x, y, button, count)
+        self.open = self.opens
+        self.read()
+
+
+PICK = click("Avengers: Doomsday | Final Trailer", 250, 340)
+
+
+@pytest.mark.parametrize("request_, starts, history, says", [
+    ("Open YouTube and play doomsday trailer", True, [], "It's playing."),
+    ("Open YouTube and play doomsday trailer", False, [("playing", True)], "It's playing."),
+    ("Open YouTube and play doomsday trailer in full screen", True, [("full", True)], "It's playing in full screen."),
+    ("Open YouTube and play the first video", True, [], "It's playing."),
+])
+def test_a_video_that_plays_ends_the_task_without_another_look(request_, starts, history, says):
+    d = Site(starts)
+    r, _, _, m, agent = run(request_, [PICK], driver=d)
+    assert (r.ok, r.text, d.history, len(m.prompts)) == (True, says, history, 1) and agent.last is None
+
+
+def test_the_model_goes_on_when_no_video_opened():
+    d = Site(opens=False)
+    r, _, _, m, _ = run("Open YouTube and play doomsday trailer", [PICK, done("There is none.")], driver=d)
+    assert r.text == "There is none." and len(m.prompts) == 2
+
+
+def test_a_request_with_more_to_do_does_not_end_when_the_video_plays():
+    d = Site()
+    r, _, _, m, _ = run("Open YouTube, search for doomsday trailer and play the first one with subtitles",
+                        [PICK, done("With subtitles.")], driver=d)
+    assert r.text == "With subtitles." and len(m.prompts) == 2
+
+
+class Late(Player):
+    """Safari on a slow day: the player changes, and its buttons keep their old names."""
+
+    def read(self):
+        if not self.elements:
+            super().read()
+
+    def peek(self):
+        self.color = (self.color + 90) % 250 if self.playing else self.color
+        return super().peek()
+
+
+def test_a_button_with_an_old_name_is_not_pressed_again():
+    d = Late(playing=True)
+    r, *_ = run("Full screen", [done("It fills the screen.")], driver=d)
+    assert r.text == "It fills the screen." and d.history == [("full", True)]
+
+
+@pytest.mark.parametrize("replies", [[PLAY, PLAY], [done("It plays.")]])
+def test_a_picture_that_moves_plays_whatever_its_button_says(replies):
+    d = Late()
+    d.playing = True  # it started by itself
+    assert d.elements[2].label == "Play (k)"
+    r, *_ = run("find a good trailer here and play it", replies, driver=d)
+    assert r.ok and d.playing and d.history == []
+
+
+def test_play_is_pressed_when_the_picture_stands_still():
+    d = Late()
+    r, *_ = run("Play it", [], driver=d)
+    assert r.text == "It's playing." and d.history == [("playing", True)]
+
+
+def test_only_the_picture_of_the_player_counts():
+    p = video.player([Element("button", "Play (k)", Rect(150, 450, 40, 30)),
+                      Element("button", "Full screen (f)", Rect(700, 450, 40, 30))])
+    assert p.picture() == Rect(150, 450 - 590 * 9 / 16, 590, 590 * 9 / 16)
+    assert video.player([Element("button", "Play", Rect(1, 1, 9, 9))]).picture() is None
+    screen, still = Rect(0, 0, 1600, 1000), Image.new("RGB", (1600, 1000))
+    for where, share in (((200, 200, 500, 700), 0.5), ((900, 200, 1500, 700), 0)):
+        moved = still.copy()
+        moved.paste("white", where)
+        a, b = sight.fingerprint(still), sight.fingerprint(moved)
+        assert abs(sight.share_changed(a, b, Rect(200, 200, 600, 500), screen) - share) < 0.02

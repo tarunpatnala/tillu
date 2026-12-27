@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .driver import Element
+from .driver import Element, Rect
 
 PLAY, FULL = "play", "full"
 KEYS = {frozenset({"k"}): PLAY, frozenset({"space"}): PLAY, frozenset({"f"}): FULL, frozenset({"esc"}): FULL,
@@ -66,6 +66,15 @@ def part(label: str, target: str) -> str | None:
 @dataclass
 class Player:
     buttons: dict[str, Element]
+
+    def picture(self) -> Rect | None:
+        """Where the picture is: above its buttons, which reach from one side to the other."""
+        if len(self.buttons) < 2:
+            return None
+        left, right = sorted((b.rect for b in self.buttons.values()), key=lambda r: r.x)
+        width = right.x + right.w - left.x
+        height = width * 9 / 16
+        return Rect(left.x, min(left.y, right.y) - height, width, height)
 
     def lacks(self, want: dict[str, bool]) -> bool:
         """This is certainly a video player, with both buttons, and it is not as it should be."""

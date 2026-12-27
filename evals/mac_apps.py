@@ -13,7 +13,10 @@ import json
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
@@ -68,6 +71,20 @@ class Script:
         self.first = {"thought": "", "action": "type", "target": "Untitled", "x": x, "y": y, "text": "Today",
                       "replace": True, "enter": False}
         return self.first
+
+
+class Page(SimpleHTTPRequestHandler):
+    now = (0.0, None, None)  # since when, playing, in full screen
+
+    def do_GET(self):
+        if not self.path.startswith("/state"):
+            return super().do_GET()
+        Page.now = (time.monotonic(), "play=true" in self.path, "full=true" in self.path)
+        print(f"    the player: {self.path[7:]}", flush=True)
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *_): ...
 
 
 def shoot(name):
@@ -127,10 +144,9 @@ if not real:
     ok = f.app == "Safari" and "doomsday trailer" in f.window.lower()
     result("search YouTube in Safari", ok, f"{f.app}, window {f.window!r}. {r.text} It took {took:.1f} s")
 
-    # A copy of a video page, because YouTube itself may ask a cloud Mac to sign in.
-    server = subprocess.Popen([sys.executable, "-m", "http.server", "8123", "--bind", "127.0.0.1", "--directory",
-                               str(Path(__file__).parent / "pages")], stderr=subprocess.DEVNULL)
-    time.sleep(1)
+    # A copy of a video page, because YouTube itself may ask a cloud Mac to sign in. It reports how its player really is.
+    server = ThreadingHTTPServer(("127.0.0.1", 8123), partial(Page, directory=str(Path(__file__).parent / "pages")))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     subprocess.run(["open", "-a", "Safari", "http://127.0.0.1:8123/video.html#paused"], timeout=30)
     time.sleep(5)
     for text, play, full in (("Play it in full screen", True, True), ("Play it in full screen", True, True),
@@ -138,12 +154,18 @@ if not real:
         t = time.monotonic()
         r = agent.run(text)
         took = time.monotonic() - t
-        time.sleep(1.5)
-        player = video.player(driver.controls())
+        late = None  # how long macOS takes to name the buttons as they are
+        while time.monotonic() - t < took + 10:
+            player = video.player(driver.controls())
+            if (player.now("play"), player.now("full")) == Page.now[1:]:
+                late = time.monotonic() - Page.now[0]
+                break
+            time.sleep(0.1)
         shoot(f"video-{text.split()[0].lower()}")
-        result(f"{text} (Safari)", r.ok and (player.now("play"), player.now("full")) == (play, full),
-               f"{r.text} It took {took:.1f} s. Buttons: {[e.label for e in player.buttons.values()]}")
-    server.terminate()
+        names = [e.label for e in player.buttons.values()]
+        result(f"{text} (Safari)", r.ok and Page.now[1:] == (play, full),
+               f"{r.text} It took {took:.1f} s. Playing, full: {Page.now[1:]}. Named right after: {late} s, {names}")
+    server.shutdown()
 
     speech = Speech(cfg.whisper_model, cfg.language)
     speech.load()

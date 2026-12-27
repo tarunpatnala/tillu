@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from PIL import Image
 
+from .driver import Rect
+
 GRID = (160, 100)
 TOP = 4  # rows of the menu bar, where the clock ticks
 
@@ -33,3 +35,15 @@ def around(seen: bytes, x: int, y: int, reach: int = 4) -> bytes:
     column, row = min(x * wide // 1000, wide - 1), min(y * GRID[1] // 1000 - TOP, high - 1)
     left, right = max(column - reach, 0), min(column + reach + 1, wide)
     return b"".join(seen[r * wide + left:r * wide + right] for r in range(max(row - reach, 0), min(row + reach + 1, high)))
+
+
+def share_changed(a: bytes, b: bytes, area: Rect, bounds: Rect) -> float:
+    """How much of one area of the screen looks different, from 0 to 1. `bounds` is the whole screen."""
+    wide, high = GRID[0], GRID[1] - TOP
+    left, right = (min(max(round((x - bounds.x) / bounds.w * wide), 0), wide) for x in (area.x, area.x + area.w))
+    top, bottom = (min(max(round((y - bounds.y) / bounds.h * GRID[1]) - TOP, 0), high) for y in (area.y, area.y + area.h))
+    cells = (bottom - top) * (right - left)
+    if len(a) != len(b) or cells <= 0:
+        return 0
+    return sum(changed_cells(a[r * wide + left:r * wide + right], b[r * wide + left:r * wide + right])
+               for r in range(top, bottom)) / cells

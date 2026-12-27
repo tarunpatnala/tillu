@@ -13,7 +13,7 @@ from pathlib import Path
 from . import apps, longtext, prompt, quick, safety, sight, switches, video, web
 from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse
 from .config import Config
-from .driver import UI, Driver, Element, Frame
+from .driver import UI, Driver, Element, Frame, Rect
 from .llm import Cancelled, ModelError, Ollama
 
 MOST_REPLACED = 300  # characters: longer than any title, shorter than most paragraphs
@@ -109,6 +109,7 @@ class Agent:
         self._amend_until = 0.0
         self._sent = False
         self._typed: tuple[str, float, float] | None = None  # the last text typed, and where
+        self._pressed: set[str] = set()  # the buttons of a video player that this task pressed
         self.acting = False  # true only while taking over the pointer would be a conflict
         self.last: tuple[str, list[str], str] | None = None  # the unfinished task, its steps, and the user's own words
         self._log = None
@@ -131,6 +132,7 @@ class Agent:
         amending, self._amend_until = time.monotonic() < self._amend_until, 0.0
         self.request = request
         self._typed = None
+        self._pressed = set()
         self._open_log(request)
         steps: list[str] = []
         try:
@@ -150,7 +152,7 @@ class Agent:
                 result = watched
             elif (place := web.visit(quick.normalise(request))) and not self._is_app(place):
                 result = self._visit(request, place, steps)
-            elif action:
+            elif action and not self._pressed:  # else the player was asked already, and the model looks what came of it
                 result = self._quick(request, action)
             elif not (steps or amending and self.last) and (typed := self._dictate(request)):
                 result = typed
@@ -246,16 +248,22 @@ class Agent:
         rest = request[at:] if at >= 0 else place.rest  # with its capitals, which text to write needs
         task = f"{rest}\nThe page for it is open: {place.said}"
         self.last = (task, steps, self.request)
-        return self._act(task, steps)
+        return self._act(task, steps, {video.PLAY: True} | video.wanted(self.request) if place.plays else {})
 
     def _watch(self, want: dict[str, bool], steps: list[str]) -> Result | None:
-        """Play, pause or fill the screen with the player's own buttons. None when that is left to the model."""
+        """Play, pause or fill the screen with the player's own buttons. None when that is left to the model.
+
+        Each is pressed once. macOS can be late to rename a button, and a second press would undo the first.
+        """
         for which, on in want.items():
             player = self._player()
             if player.now(which) is None:
                 return None
-            if player.now(which) is on:
+            if self._is(which, player) is on:
                 continue
+            if which in self._pressed:
+                return None
+            self._pressed.add(which)
             frame, button = self.driver.frame(), player.buttons[which]
             x, y = frame.to_grid(*button.rect.center)
             done = self._perform(Action("click", target=button.label, x=x, y=y), frame)
@@ -266,21 +274,48 @@ class Agent:
                 return None
         return Result(True, f"It's {' '.join(video.SAID[w, on] for w, on in want.items())}.", steps)
 
+    def _opened(self, want: dict[str, bool], steps: list[str]) -> Result | None:
+        """Finish once a video has opened. Its buttons tell sooner and better than another look of the model."""
+        deadline = time.monotonic() + self.settle + 1.5
+        while len(self._player().buttons) < 2:  # still loading, or it did not open
+            if time.monotonic() > deadline:
+                return None
+            if self._cancel.wait(0.2):
+                raise Cancelled
+        self._comes_to(video.PLAY, True)  # most start by themselves
+        return self._watch(want, steps)
+
     def _player(self, spot: list[float] | None = None) -> video.Player:
         """The player's buttons now. Those at `spot` count first, since a slideshow may have a Pause button too."""
         controls = self.driver.controls()
         there = video.player([e for e in controls if spot and e.rect.contains(*spot)])
-        return there if there.buttons else video.player(controls)
+        return video.Player(video.player(controls).buttons | there.buttons)
 
     def _comes_to(self, which: str, on: bool) -> bool:
         """Give the player a moment to change, since full screen is animated."""
-        deadline = time.monotonic() + self.settle + 0.5
-        while self._player().now(which) is not on:
+        deadline = time.monotonic() + self.settle + 1.5
+        while (player := self._player()).now(which) is not on:
             if time.monotonic() > deadline:
-                return False
+                return self._is(which, player) is on
             if self._cancel.wait(0.2):
                 raise Cancelled
         return True
+
+    def _is(self, which: str, player: video.Player) -> bool | None:
+        """How the video is. A picture that moves plays, even while its button still says "Play"."""
+        now = player.now(which)
+        return True if which == video.PLAY and now is False and self._moves(player.picture()) else now
+
+    def _moves(self, area: Rect | None) -> bool:
+        if area is None:
+            return False
+        bounds, before = self.driver.frame().bounds, self.driver.peek()
+        for _ in range(4):
+            if self._cancel.wait(self.settle / 5):
+                raise Cancelled
+            if sight.share_changed(before, self.driver.peek(), area, bounds) > 0.02:  # more than a spinner
+                return True
+        return False
 
     def _go_to_app(self, request: str, steps: list[str]) -> None:
         """Bring the app that the request names to the front, without asking the model."""
@@ -355,7 +390,8 @@ class Agent:
             self.driver.press(["enter"])
         return f"{a.describe()}, but the field says “{' '.join(shows.split())[-60:]}”" if shows else None
 
-    def _act(self, task: str, steps: list[str]) -> Result:
+    def _act(self, task: str, steps: list[str], want: dict[str, bool] | None = None) -> Result:
+        """Look, decide and act until the task is done. `want` is how a video should end up when that is all of it."""
         last_key, repeats, still = None, 0, False
         errors, looked, checked = 0, False, False
         told: set[str] = set()  # what the model has been told is done already
@@ -442,6 +478,9 @@ class Agent:
             else:
                 still = False
             steps.append(longtext.hide(outcome, texts))
+            if want and action.kind in {"click", "double_click"} and not still and (watched := self._opened(want, steps)):
+                self.last = None
+                return watched
         return Result(False, f"Stopped after {self.cfg.max_steps} steps. Say “continue” to go on.", steps)
 
     # --- one action ---
@@ -599,7 +638,7 @@ class Agent:
         on = video.wanted(self.request).get(which) if which else None
         if a.keys == ("esc",) and not on:  # it only ever leaves full screen, and it closes other things too
             return None
-        if on is None or self._player(spot).now(which) is not on:
+        if on is None or self._is(which, self._player(spot)) is not on:
             return None
         state = f"The video is {video.SAID[which, on]}"
         return f"{state}.", f"{state} already, and “{a.describe()}” would undo that."

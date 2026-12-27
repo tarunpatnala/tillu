@@ -48,6 +48,7 @@ class Visit:
     browser: str = ""  # "" for the usual one
     query: str = ""
     rest: str = ""  # what is left for the model to do there
+    plays: bool = False  # and that is to play a video, nothing else
 
     @property
     def name(self) -> str:
@@ -96,7 +97,8 @@ def visit(request: str) -> Visit | None:
     site = m["s1"] or m["s2"] or m["s3"] or (verb if verb in SITES else None)
     browser = m["b1"] or m["b2"] or m["b3"] or ""
     if site and verb in {"play", "watch", "find"} and _UNNAMED.match(query):
-        return Visit(site, SITES[site][0], browser, rest=f"{verb} {query}{m['rest'] or ''}{full}")
+        plays = verb in {"play", "watch"} and not m["rest"]
+        return Visit(site, SITES[site][0], browser, rest=f"{verb} {query}{m['rest'] or ''}{full}", plays=plays)
     if site is None:
         # "open safari and search for cats" is a web search. "search for cats" alone may mean the app in front.
         if not (browser and query and verb in {"search", "look up", "find"}):
@@ -108,9 +110,9 @@ def visit(request: str) -> Visit | None:
     if not results:
         return Visit(site, front, browser, rest=request)
     rest = _said(m["rest"])
-    if verb in {"play", "watch"} and not rest:
+    if plays := verb in {"play", "watch"} and not rest:
         rest = f"{verb} the video that fits “{query}” best{full}"
-    return Visit(site, results.format(quote_plus(query)), browser, query, rest)
+    return Visit(site, results.format(quote_plus(query)), browser, query, rest, plays)
 
 
 def _said(rest: str | None) -> str:
