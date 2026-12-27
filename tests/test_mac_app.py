@@ -345,3 +345,14 @@ def test_the_end_of_a_task_and_quitting_reach_the_driver(mac):
     assert mac.driver.task_over.call_count == 1 and not mac.driver.close.called
     a.applicationWillTerminate_(None)
     assert mac.driver.close.called
+
+
+@pytest.mark.parametrize("item,key,usual", [("menuSpeak_", "speak", False), ("menuListen_", "listen", True)])
+def test_the_switches_in_the_menu_survive_a_restart(mac, monkeypatch, tmp_path, item, key, usual):
+    from tillu import config
+
+    a, file, sender = mac.start(), tmp_path / "config.toml", MagicMock()
+    monkeypatch.setattr(config, "save", lambda *args, real=config.save: real(*args, file))
+    for now in (not usual, usual):
+        getattr(a, item)(sender)
+        assert getattr(config.load(file), key) is now and sender.setState_.call_args.args == (int(now),)

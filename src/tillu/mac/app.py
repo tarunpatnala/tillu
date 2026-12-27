@@ -178,6 +178,7 @@ class TilluApp(NSObject):
 
     def menuSpeak_(self, sender):
         self.cfg.speak = not self.cfg.speak
+        config.save("speak", self.cfg.speak)
         sender.setState_(int(self.cfg.speak))
 
     def menuListen_(self, sender):
