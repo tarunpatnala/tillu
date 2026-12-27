@@ -17,6 +17,8 @@ from pathlib import Path
 
 from . import __version__
 
+ID = "local.tillu.app"
+
 LAUNCHER = """#include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -49,7 +51,7 @@ def compile_launcher(out: Path, python: str = sys.executable, cc: str = "clang")
 
 def info_plist() -> dict:
     return {
-        "CFBundleName": "Tillu", "CFBundleDisplayName": "Tillu", "CFBundleIdentifier": "local.tillu.app",
+        "CFBundleName": "Tillu", "CFBundleDisplayName": "Tillu", "CFBundleIdentifier": ID,
         "CFBundleExecutable": "Tillu", "CFBundlePackageType": "APPL", "CFBundleVersion": __version__,
         "CFBundleShortVersionString": __version__, "LSMinimumSystemVersion": "14.0", "LSUIElement": True,
         "LSMultipleInstancesProhibited": True, "NSHighResolutionCapable": True,

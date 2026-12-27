@@ -24,6 +24,10 @@ blocked_apps = ["Passwords", "Keychain Access", "1Password", "Bitwarden", "KeePa
 - **`ask_in_apps`**: every action in these waits for your approval. Take "System Settings" out if that gets tiresome.
 - **`blocked_apps`**: Tillu never acts in these.
 
+*Open at login* in Tillu's menu brings it back after a restart. That adds one file, `local.tillu.login.plist` in
+`~/Library/LaunchAgents`, and macOS may announce it as a background item called "open". Tillu starts Ollama by itself when
+it isn't running.
+
 ## Another model
 
 ```bash

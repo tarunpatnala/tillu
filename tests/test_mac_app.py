@@ -90,6 +90,7 @@ def mac(monkeypatch, tmp_path):
     monkeypatch.setattr(app.capture, "display_under_pointer", lambda: (1, Rect(0, 0, 1440, 900)))
     monkeypatch.setattr(app.EventTap, "start", lambda self: True)
     monkeypatch.setattr(app, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(app.login, "FILE", tmp_path / "LaunchAgents" / "login.plist")
     monkeypatch.setattr(app.TilluApp, "warm", lambda self: None)
     monkeypatch.setattr(app, "Detector", MagicMock())
     monkeypatch.setattr(app, "Mic", MagicMock())
@@ -365,3 +366,29 @@ def test_starting_deletes_old_logs(mac, tmp_path):
     os.utime(old, (0, 0))
     mac.start()
     mac.pump(lambda: not old.exists())
+
+
+def test_the_login_switch_shows_whether_its_file_is_there(mac, tmp_path, monkeypatch):
+    a, sender, app = mac.start(), MagicMock(), sys.modules["tillu.mac.app"]
+    bundle = tmp_path / "Tillu.app"
+    monkeypatch.setattr(app.NSBundle, "mainBundle", lambda: MagicMock(
+        bundleIdentifier=lambda: "local.tillu.app", bundlePath=lambda: str(bundle)))
+    a.menuLogin_(sender)  # the app has been moved away meanwhile
+    assert sender.setState_.call_args.args == (0,) and "tillu bundle" in a.overlay.view.caption
+    bundle.mkdir()
+    a.menuLogin_(sender)
+    assert sender.setState_.call_args.args == (1,) and str(bundle) in app.login.FILE.read_text()
+    a.menuLogin_(sender)
+    assert sender.setState_.call_args.args == (0,) and not app.login.FILE.exists()
+
+
+def test_a_request_says_that_it_waits_for_ollama(mac, monkeypatch):
+    made = MagicMock()
+    monkeypatch.setattr(sys.modules["tillu.mac.app"], "Ollama", made)
+    a = mac.start()
+    say = made.call_args.kwargs["start"].say
+    ready = a.overlay.view.caption
+    for busy, caption in ((False, ready), (True, "Starting Ollama…")):
+        a.busy = busy
+        say()
+        mac.pump(lambda c=caption: a.overlay.view.caption == c)

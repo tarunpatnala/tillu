@@ -6,12 +6,14 @@ import logging
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import objc
 import Quartz
 from AppKit import (
     NSApplication,
     NSApplicationActivationPolicyAccessory,
+    NSBundle,
     NSImage,
     NSMenu,
     NSMenuItem,
@@ -21,10 +23,11 @@ from AppKit import (
 )
 from PyObjCTools import AppHelper
 
-from .. import config, logs, quick
+from .. import bundle, config, login, logs, quick
 from ..agent import Agent, Result
 from ..config import LOG_DIR, Config
 from ..llm import ModelError, Ollama
+from ..ollama import Starter
 from ..voice import Mic, Recorder, Speech
 from ..wake import Detector, Listener
 from . import capture, permissions
@@ -106,7 +109,8 @@ class TilluApp(NSObject):
         self.recorder = Recorder(self.mic)
         self.ui = MacUI(self)
         self.driver = MacDriver(self.cfg)
-        llm = Ollama(self.cfg.ollama_url, self.cfg.model, self.cfg.context)
+        start = Starter(self.cfg.ollama_url, lambda: AppHelper.callAfter(self.starting_ollama))
+        llm = Ollama(self.cfg.ollama_url, self.cfg.model, self.cfg.context, start=start)
         self.agent = Agent(self.driver, llm, self.ui, self.cfg, LOG_DIR)
         self.transcriber = Speech(self.cfg.whisper_model, self.cfg.language, self.cfg.accurate, self.agent.makes_sense)
         _, self.bounds = capture.display_under_pointer()
@@ -147,6 +151,11 @@ class TilluApp(NSObject):
         except ModelError as e:
             AppHelper.callAfter(self.overlay.caption, str(e), 15)
 
+    @objc.python_method
+    def starting_ollama(self):
+        if self.busy:  # at start nothing waits for it yet
+            self.overlay.caption("Starting Ollama…")
+
     # --- menu ---
 
     @objc.python_method
@@ -158,16 +167,18 @@ class TilluApp(NSObject):
         else:
             self.item.button().setTitle_("Tillu")
         menu = NSMenu.alloc().init()
+        switches = {"menuListen:": self.cfg.listen, "menuSpeak:": self.cfg.speak, "menuLogin:": login.on()}
         for title, action in (("Ask…", "menuAsk:"), ("Stop", "menuStop:"), (None, None),
                               ("Listen for “Tillu”", "menuListen:"), ("Speak answers", "menuSpeak:"),
-                              ("Open logs", "menuLogs:"), (None, None), ("Quit Tillu", "menuQuit:")):
+                              ("Open at login", "menuLogin:"), ("Open logs", "menuLogs:"), (None, None),
+                              ("Quit Tillu", "menuQuit:")):
             if title is None:
                 menu.addItem_(NSMenuItem.separatorItem())
                 continue
             entry = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
             entry.setTarget_(self)
-            if action in ("menuSpeak:", "menuListen:"):
-                entry.setState_(int(self.cfg.speak if action == "menuSpeak:" else self.cfg.listen))
+            if action in switches:
+                entry.setState_(int(switches[action]))
             menu.addItem_(entry)
         self.item.setMenu_(menu)
 
@@ -187,6 +198,13 @@ class TilluApp(NSObject):
         config.save("listen", self.cfg.listen)
         sender.setState_(int(self.cfg.listen))
         self.set_listening(self.cfg.listen)
+
+    def menuLogin_(self, sender):
+        try:
+            login.switch(not login.on(), own_app())
+        except OSError as e:
+            self.overlay.caption(f"That did not work: {e}", 10)
+        sender.setState_(int(login.on()))
 
     def menuLogs_(self, _s):
         LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -404,6 +422,12 @@ class TilluApp(NSObject):
     @objc.python_method
     def takeover(self):
         self.agent.stop("You took over, so I stopped. Say “continue” to carry on.")
+
+
+def own_app() -> Path:
+    """Tillu.app. In a run from Terminal macOS sees only Python, so that means the one `tillu setup` builds."""
+    this = NSBundle.mainBundle()
+    return Path(str(this.bundlePath()) if this.bundleIdentifier() == bundle.ID else "~/Applications/Tillu.app").expanduser()
 
 
 def locked() -> bool:

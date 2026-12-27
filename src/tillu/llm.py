@@ -38,13 +38,17 @@ def require_local_model(model: str) -> None:
 
 
 class Ollama:
-    def __init__(self, url: str, model: str, context: int = 8192, timeout: float = 180):
+    def __init__(self, url: str, model: str, context: int = 8192, timeout: float = 180,
+                 start: Callable[[Callable[[], bool]], bool] = lambda _cancelled: False):
+        """`start` is called when Ollama is not running, and returns whether it is now."""
         self.host, self.port = require_local(url)
+        self.start = start
         require_local_model(model)
         self.model, self.context, self.timeout = model, context, timeout
         self.last_stats: dict = {}
 
-    def _request(self, method: str, path: str, body: dict | None = None):
+    def _request(self, method: str, path: str, body: dict | None = None, cancelled: Callable[[], bool] = lambda: False,
+                 again: bool = True):
         # http.client ignores proxy environment variables, so loopback stays loopback.
         conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
         try:
@@ -53,6 +57,10 @@ class Ollama:
             return conn, conn.getresponse()
         except (OSError, http.client.HTTPException) as e:
             conn.close()
+            if again and isinstance(e, ConnectionRefusedError) and self.start(cancelled):  # refused: nothing runs there
+                return self._request(method, path, body, cancelled, again=False)
+            if cancelled():
+                raise Cancelled from e
             raise ModelError(f"Ollama is not answering on {self.host}:{self.port}. Open the Ollama app. ({e})") from e
 
     def _json(self, method: str, path: str, body: dict | None = None) -> dict:
@@ -99,7 +107,7 @@ class Ollama:
             "messages": [{"role": "system", "content": system}, message],
             "options": {"temperature": 0, "num_ctx": self.context, "num_predict": 500},
         }
-        conn, resp = self._request("POST", "/api/chat", body)
+        conn, resp = self._request("POST", "/api/chat", body, cancelled)
         text = ""
         try:
             if resp.status != 200:

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import config
 from .llm import ModelError, Ollama
+from .ollama import Starter
 
 APP_FOLDER = Path("~/Applications")
 
@@ -20,7 +21,8 @@ def _need_mac() -> None:
 
 
 def _client(cfg: config.Config) -> Ollama:
-    return Ollama(cfg.ollama_url, cfg.model, cfg.context)
+    start = Starter(cfg.ollama_url, lambda: print("Starting Ollama…"))
+    return Ollama(cfg.ollama_url, cfg.model, cfg.context, start=start)
 
 
 def ram_gb() -> float:
