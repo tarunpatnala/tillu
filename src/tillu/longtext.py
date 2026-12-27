@@ -14,6 +14,8 @@ _START = re.compile(r"“([^”]*)”|\"([^\"]*)\"|(?:\bsaying(?: that)?\b[:,]?|
 # Only text that is to be typed is taken out, not text that the model has to read or to follow.
 _TYPE_IT = re.compile(r"\b(?:type|typing|write|writing|paste|insert|append|add|put|enter|say|saying|reply|respond|replace"
                       r"|send)\b|\bchange\b.* to\b"
+                      r"|\b(?:take|make|leave|jot|draft|compose|set|create)(?: down)? (?:an?|another|some) (?:\w+ )?"
+                      r"(?:notes?|comment|reminder|e-?mail|message|letter|reply)\b"
                       r"|^\W*(?:(?:please|can you|could you) )*(?:text|message|e-?mail|tell|post)\b", re.I)
 _READ_IT = re.compile(r"\b(?:translat|summar|rewrit|rephras|paraphras|shorten|correct|improv|proofread|fix|convert)\w*"
                       r"|\b(?:points?|steps?|instructions?|tasks?|questions?|details|forms?|fields|each|based on"

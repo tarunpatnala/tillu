@@ -137,8 +137,14 @@ class Agent:
             if quick.normalise(request) in quick.CONTINUE and self.last:
                 request, steps, self.request = self.last
                 amending = False
+            guide = quick.is_guide(request) if guide is None else guide
+            asked = request
+            if not guide:
+                request = self._fill_in(request)
             action = quick.match(request)
-            if guide or (guide is None and quick.is_guide(request)):
+            if not request:
+                result = Result(False, "Waiting for your answer. Ask me again when you're ready.", steps)
+            elif guide:
                 result = self._guide(request)
             elif (want := video.asked(quick.normalise(request))) and (watched := self._watch(want, steps)):
                 result = watched
@@ -150,9 +156,9 @@ class Agent:
                 if amending and self.last:
                     before, steps, said = self.last
                     self.request = f"{said}\n{request}"  # safety checks use the user's words, not the model's
-                    request = self._merge(before, request)
+                    request = asked = self._merge(before, request)
                 self.last = (request, steps, self.request)
-                self._go_to_app(request, steps)
+                self._go_to_app(asked, steps)  # the words to write may name an app too, and that is not the one to go to
                 result = self._act(request, steps)
         except Cancelled:
             result = Result(False, self.stop_reason or "Stopped.", steps, stopped=True)
@@ -180,6 +186,24 @@ class Agent:
         if action or web.visit(said) or video.asked(said):
             return 2
         return 1 if apps.meant(text, have) else 0
+
+    def _fill_in(self, request: str) -> str:
+        """Ask for the words when a request says to write something and not what. "" when there is no answer.
+
+        Without them the model writes down the request itself: "take a note".
+        """
+        what = quick.unsaid(request)
+        if what is None:
+            return request
+        answer = self.ui.ask(f"What should the {what} say?")
+        self._check()
+        if not answer:
+            return ""
+        if quick.normalise(answer) in quick.STOP:
+            raise Cancelled
+        self.request = f"{quick.normalise(request)}: {answer}"  # both are the user's own words
+        self._write(filled=self.request)
+        return self.request
 
     def _merge(self, before: str, change: str) -> str:
         """Turn a request and a change to it into one plain request, which small models follow more reliably."""
@@ -216,7 +240,9 @@ class Agent:
         if not place.rest:
             return Result(True, place.said, steps)
         self._cancel.wait(self.settle)  # give the page a moment to load before the first screenshot
-        task = f"{place.rest}\nThe page for it is open: {place.said}"
+        at = request.lower().rfind(place.rest)
+        rest = request[at:] if at >= 0 else place.rest  # with its capitals, which text to write needs
+        task = f"{rest}\nThe page for it is open: {place.said}"
         self.last = (task, steps, self.request)
         return self._act(task, steps)
 

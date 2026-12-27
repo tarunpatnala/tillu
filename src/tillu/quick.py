@@ -6,6 +6,7 @@ import re
 
 from .actions import Action
 from .keys import parse_combo
+from .web import _AND
 
 _COMBOS = {
     "new tab": "cmd+t", "open a new tab": "cmd+t", "close tab": "cmd+w", "close this tab": "cmd+w",
@@ -22,6 +23,22 @@ _NOT_APPS = re.compile(r"\b(and|then|tabs?|windows?|files?|folders?|menu|link|pa
 _POLITE = re.compile(r"^(?:(?:ok|okay|hey|please|can you|could you)[ ,]+)+|[ ,]+please$")
 _GUIDE = re.compile(r"^(?:show me|where(?:'s| is| are| do| can)|point (?:to|at|out)|how (?:do|can|would) i"
                     r"|what(?:'s| is| does)|explain|which|why)\b")
+# Requests to write something that do not say what. "Create a new note" is not one, because that note may stay empty.
+_WHEN = r"(?:today|tonight|tomorrow|\d[\d:.]*(?: ?[ap]\.?m)?)"
+_THIS = r"(?:it|this|that|(?:this|that|the|my|his|her|their) [\w'-]+)"
+_PLACE = (r"(?:the |my |this )?(?:(?:apple|google|microsoft) )?[\w.&+'-]+"
+          r"(?: (?:app|notes?|docs?|keep|word|journal|calendar|document|file|page))?")
+_UNSAID = re.compile(
+    r"(?:(?:and|also|then|actually)[ ,]+)*(?:(?:i want to|i'd like to|i need to|let me|let's) )?"
+    r"(?:(?:open|launch|start|go to|switch to|use|in|on) (?:the |my )?[\w.&+'-]+(?: (?!and\b|then\b)[\w.&+'-]+){0,2}"
+    rf"{_AND})?"
+    rf"(?:(?:take|make|write|jot|add|leave)(?: down)? (?:a|another|some) (?:quick |short |little )?(note)s?(?: to {_THIS})?"
+    rf"|(?:leave|add|write|post|make) (?:a|another) (?:quick |short )?(comment)(?: (?:on|to|under) (?:{_THIS}|[\w'-]+))?"
+    rf"|(?:add|set|create|make|write) (?:a|another) (reminder)(?: (?:(?:for|at) )?{_WHEN})*"
+    r"|(?:write|draft|compose|send) (?:an?|another) (?:quick |short )?(e-?mail|message|letter|reply|text)(?: message)?"
+    r"(?: to (?:my |the )?[\w.@+'-]+)?"
+    r"|(?:write|type)(?: down)? something(?: down)?)"
+    rf"(?: for me| now)?(?: (?:in|using) {_PLACE})?(?: for me| now)?")
 STOP = {"stop", "cancel", "never mind", "nevermind", "stop it"}
 CONTINUE = {"continue", "keep going", "carry on", "go on", "resume"}
 
@@ -34,6 +51,12 @@ def normalise(text: str) -> str:
 def is_guide(text: str) -> bool:
     """A question about the screen is answered by pointing, never by acting."""
     return bool(_GUIDE.match(normalise(text)))
+
+
+def unsaid(text: str) -> str | None:
+    """What this request asks to write without saying the words for it, such as "note"."""
+    m = _UNSAID.fullmatch(normalise(text))
+    return m and next(filter(None, m.groups()), "text")
 
 
 def match(text: str) -> Action | None:
