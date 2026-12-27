@@ -137,9 +137,12 @@ def _():
 @check("an address in a named browser")
 def _():
     r = agent.run("Open Safari and go to example.com")
-    time.sleep(5)
-    f = driver.frame()
-    return f.app == "Safari" and "example" in f.window.lower(), f"{r.text} {f.app}, window {f.window!r}"
+    began, ok = time.monotonic(), False
+    while not ok and time.monotonic() - began < 30:  # some days the network there is slow
+        time.sleep(1)
+        f = driver.frame()
+        ok = f.app == "Safari" and "example" in f.window.lower()
+    return ok, f"{r.text} {f.app}, window {f.window!r} after {time.monotonic() - began:.0f} s"
 
 
 @check("Ollama is started when it is gone")

@@ -138,10 +138,12 @@ if not real:
     t = time.monotonic()
     r = agent.run("Open Safari and open YouTube and search for doomsday trailer.")
     took = time.monotonic() - t
-    time.sleep(8)
+    for _ in range(30):  # some days the network there is slow
+        time.sleep(1)
+        f = driver.frame()
+        if ok := f.app == "Safari" and "doomsday trailer" in f.window.lower():
+            break
     shoot("youtube")
-    f = driver.frame()
-    ok = f.app == "Safari" and "doomsday trailer" in f.window.lower()
     result("search YouTube in Safari", ok, f"{f.app}, window {f.window!r}. {r.text} It took {took:.1f} s")
 
     # A copy of a video page, because YouTube itself may ask a cloud Mac to sign in. It reports how its player really is.
