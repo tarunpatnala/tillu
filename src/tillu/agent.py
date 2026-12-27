@@ -235,7 +235,7 @@ class Agent:
 
     def _visit(self, request: str, place: web.Visit, steps: list[str]) -> Result:
         self.request += f"\n{place.url}"  # built from the user's words, so it counts as named
-        self._perform(Action("open_url", text=place.url, browser=place.browser), self.driver.frame())
+        self._perform(Action("open_url", text=place.url, browser=place.browser, shown=place.doing), self.driver.frame())
         steps.append(place.said)
         if not place.rest:
             return Result(True, place.said, steps)

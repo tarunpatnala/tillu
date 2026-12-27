@@ -50,10 +50,17 @@ class Visit:
     rest: str = ""  # what is left for the model to do there
 
     @property
-    def said(self) -> str:
-        name = {"youtube": "YouTube", "github": "GitHub", "chatgpt": "ChatGPT", "linkedin": "LinkedIn"}.get(
+    def name(self) -> str:
+        return {"youtube": "YouTube", "github": "GitHub", "chatgpt": "ChatGPT", "linkedin": "LinkedIn"}.get(
             self.site, self.site.title())
-        return f"Searched {name} for “{self.query}”." if self.query else f"Opened {name}."
+
+    @property
+    def doing(self) -> str:
+        return f"Searching {self.name} for “{self.query}”" if self.query else f"Opening {self.name}"
+
+    @property
+    def said(self) -> str:
+        return f"Searched {self.name} for “{self.query}”." if self.query else f"Opened {self.name}."
 
 
 # "in full screen" where it ends a request, or stands before the site or the browser that ends it.

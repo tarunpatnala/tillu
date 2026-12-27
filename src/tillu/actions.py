@@ -67,6 +67,7 @@ class Action:
     browser: str = ""  # for open_url: "" is the usual one
     keys: tuple[str, ...] = ()
     direction: str = "down"
+    shown: str = ""  # said in place of a web address that Tillu made up itself
 
     @property
     def points(self) -> bool:
@@ -81,7 +82,7 @@ class Action:
                     + (" and press Return" if self.enter else ""),
             "press": "Press " + "+".join(self.keys), "scroll": f"Scroll {self.direction}", "drag": f"Drag {t}",
             "open_app": f"Open {self.text}", "quit_app": f"Quit {self.text or 'this app'}",
-            "open_url": f"Open {self.text}", "wait": "Wait",
+            "open_url": self.shown or f"Open {self.text}", "wait": "Wait",
             "ask": self.text, "done": self.text,
         }[k]
 

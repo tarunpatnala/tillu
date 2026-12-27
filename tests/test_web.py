@@ -91,3 +91,24 @@ def test_an_installed_app_wins_over_the_site():
     assert d.calls == [("open_app", "chatgpt")]
     _, d, *_ = run("open youtube")
     assert d.calls == [("open_url", "https://www.youtube.com")]
+
+
+@pytest.mark.parametrize("request_,shown,step", [
+    ("Open YouTube and search for doomsday trailer", "Searching YouTube for “doomsday trailer”",
+     "Searched YouTube for “doomsday trailer”."),
+    ("open youtube", "Opening YouTube", "Opened YouTube."),
+])
+def test_you_see_what_it_does_and_not_the_address(request_, shown, step):
+    class Watcher(FakeUI):
+        def status(self, text): seen.append(text)
+
+    seen = []
+    r = Agent(FakeDriver(), FakeModel(), Watcher(), Config(), settle=0.2).run(request_)
+    assert shown in seen and not any("http" in s for s in seen) and r.steps == [step]
+
+
+def test_an_address_from_the_model_is_shown_in_full():
+    evil = {"thought": "", "action": "open_url", "url": "https://evil.example/?q=1"}
+    d, ui = FakeDriver(), FakeUI(yes=False)
+    Agent(d, FakeModel(evil), ui, Config(), settle=0.2).run("tidy up this page for me")
+    assert "https://evil.example/?q=1" in ui.questions[0] and d.calls == []
