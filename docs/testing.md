@@ -8,8 +8,10 @@ A cloud Mac (macOS 15.8, M2 Pro) ran the installer, built the app and used it wi
 |---|---|
 | See the screen, read controls, click, type, use menus and shortcuts | pass |
 | Hear "Tillu" and a request in Australian, Indian, British, South African and American voices | 15 of 15 |
-| "Close Chrome" | 1.1 seconds |
-| "Open Safari and open YouTube and search for doomsday trailer" | 2.3 seconds |
+| "Close Chrome" | 1.2 seconds |
+| "Open Safari and open YouTube and search for doomsday trailer" | 4.4 seconds |
+| "Play it in full screen", with a video page in Safari | 6.2 seconds, and it stays there when asked again |
+| "Pause the video", then "Exit full screen" | 1.7 and 2.1 seconds |
 | "Change the title to Today in Obsidian", with the 4B model | Note renamed, text untouched |
 
 A step that needed the model took about 40 seconds on that Mac. `tillu doctor` measures yours.
@@ -31,7 +33,7 @@ video site. A task passes only if the window ends up right and Tillu says it is 
 | Change a value from draft to done | 2 |
 | Add a line at the end of a note | 1 |
 | Quit an app | 1 |
-| "Open YouTube and play the doomsday trailer", which starts by itself while the model thinks | 2 |
+| "Open YouTube and play the doomsday trailer", which starts by itself while the model thinks | 2, and it ends as soon as the video plays |
 | "Play it in full screen" | 2, without the model |
 | "I feel like watching this trailer in full screen" | 3 |
 | "Actually, the other one instead", mid-task | 3 |

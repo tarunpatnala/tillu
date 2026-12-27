@@ -395,6 +395,7 @@ class Agent:
         last_key, repeats, still = None, 0, False
         errors, looked, checked = 0, False, False
         told: set[str] = set()  # what the model has been told is done already
+        known: dict[str, Element] = {}  # switches, as they were seen last
         notes: list[str] = []
         task, texts = longtext.take_out(task, self.request)
         for _ in range(self.cfg.max_steps):
@@ -481,6 +482,10 @@ class Agent:
             if want and action.kind in {"click", "double_click"} and not still and (watched := self._opened(want, steps)):
                 self.last = None
                 return watched
+            if action.kind == "click" and not still:
+                if state := switches.settled(task, lambda: self.driver.controls(quick=True), known):
+                    self.last = None
+                    return Result(True, state, steps)
         return Result(False, f"Stopped after {self.cfg.max_steps} steps. Say “continue” to go on.", steps)
 
     # --- one action ---

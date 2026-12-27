@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from .driver import Element
 
@@ -32,6 +33,32 @@ def _wanted(request: str, name: str) -> bool | None:
             return None
         found.add(way == "on")
     return found.pop() if len(found) == 1 else None
+
+
+_ONLY = re.compile(r"(?:(?:please|can you|could you|now|also|and) )*"
+                   r"(?:(?:turn|switch) (?P<way>on|off)|(?P<on>enable)|(?P<off>disable)) (?P<names>.+?)"
+                   r"(?: (?:switch|checkbox|setting|option)e?s?)?(?: (?:please|for me|now|too|as well))*")
+
+
+def settled(request: str, look: Callable[[], list[Element]], known: dict[str, Element]) -> str:
+    """What to tell the user when switches are all that the request is about and they are as it wants. "" when not.
+
+    `known` keeps those that were seen before, because two of them can be on different pages.
+    """
+    m = _ONLY.fullmatch(" ".join(re.sub(r"[\"“”‘’'.!?]", "", request.lower()).split()))
+    if m is None:
+        return ""
+    way = m["way"] or ("on" if m["on"] else "off")
+    names = [re.sub(r"^(?:the|my) ", "", n.strip()) for n in re.split(r",\s*(?:and )?| and ", m["names"])]
+    shown = [e for e in look() if e.role in {"checkbox", "switch"} and e.label]
+    known |= {e.label.lower(): e for e in shown}
+    for name in names:
+        if sum(e.label.lower() == name for e in shown) > 1:  # which of them is meant?
+            known.pop(name)
+        if name not in known or known[name].value != way:
+            return ""
+    said = [known[name].label for name in names]
+    return f"{' and '.join(said)} {'is' if len(said) == 1 else 'are'} {way}."
 
 
 def wrong(request: str, controls: list[Element]) -> list[Element]:

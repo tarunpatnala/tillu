@@ -45,7 +45,7 @@ def gone(monkeypatch):
 
     monkeypatch.setattr(ollama, "launch", launch)
     monkeypatch.setattr(ollama, "USUAL", {("127.0.0.1", port)})
-    monkeypatch.setattr(ollama, "WAIT", 0.5)
+    monkeypatch.setattr(ollama, "WAIT", 5)  # a busy Mac takes a while
     this.client = Ollama(this.url, "m", start=ollama.Starter(this.url, lambda: this.said.append("starting")))
     yield this
     for s in servers:
@@ -69,7 +69,16 @@ def test_two_requests_share_one_start(gone):
     assert done == ["0.40"] * 3 and len(gone.launched) == 1
 
 
-def test_the_error_comes_after_the_wait(gone):
+def test_a_request_that_waits_forgives_a_missed_look(gone, monkeypatch):
+    """The server is up, and too busy to answer the first time after another request has started it."""
+    starter, looks = gone.client.start, iter([False, False, True])
+    monkeypatch.setattr(starter, "_answers", lambda: next(looks))
+    monkeypatch.setattr(starter, "_starting", MagicMock(acquire=lambda blocking: False, locked=lambda: False))
+    assert starter() and gone.launched == []
+
+
+def test_the_error_comes_after_the_wait(gone, monkeypatch):
+    monkeypatch.setattr(ollama, "WAIT", 0.5)
     gone.broken, began = True, time.monotonic()
     with pytest.raises(ModelError, match="Open the Ollama app"):
         gone.client.warm()

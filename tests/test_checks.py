@@ -105,8 +105,8 @@ DARK, SHIFT, SHOWS = click("Dark mode", 920, 120), click("Night Shift", 920, 220
 
 
 def test_a_switch_that_is_not_on_yet_is_told_once():
-    r, d, _, m, _ = run("Turn on the Dark mode switch", [done("It is on."), DARK, done("It is on.")], driver=Settings())
-    assert r.ok and r.text == "It is on." and d.on["Dark mode"] and SHOWS in m.prompts[1]
+    r, d, _, m, _ = run("Turn on the Dark mode switch", [done("It is on."), DARK], driver=Settings())
+    assert r.ok and r.text == "Dark mode is on." and d.on["Dark mode"] and SHOWS in m.prompts[1]
 
 
 def test_a_model_that_insists_is_believed_but_the_answer_says_what_the_switch_shows():
@@ -118,7 +118,7 @@ def test_a_model_that_insists_is_believed_but_the_answer_says_what_the_switch_sh
 def test_a_switch_that_is_right_needs_no_second_look():
     d = Settings()
     d.controls = lambda quick=False: pytest.fail("not needed")
-    r, _, _, m, _ = run("Turn on dark mode and Night Shift", [DARK, SHIFT, done("Both are on.")], driver=d)
+    r, _, _, m, _ = run("Set Dark mode and Night Shift to on", [DARK, SHIFT, done("Both are on.")], driver=d)
     assert r.text == "Both are on." and len(m.prompts) == 3
 
 
@@ -134,7 +134,7 @@ def test_after_a_change_of_mind_only_the_new_wish_counts():
     agent = Agent(d, FakeModel({"request": "Turn on Night Shift"}, SHIFT, done("It is on.")), FakeUI(), Config(), settle=0.1)
     agent.last = ("Turn on dark mode", ["Click Appearance"], "Turn on dark mode")
     agent.stop("Stopped, listening.", listening=True)
-    assert agent.run("Actually, turn on Night Shift instead").text == "It is on."
+    assert agent.run("Actually, turn on Night Shift instead").text == "Night Shift is on."
 
 
 @pytest.mark.parametrize("request_, names", [
@@ -161,3 +161,34 @@ def test_which_switches_are_not_as_asked_for(request_, names, button):
                 "tone": button("True Tone", 0, 0, role="switch", value="off"),
                 "tone too": button("True Tone", 0, 0, role="switch", value="on")}
     assert switches.wrong(request_, list(elements.values())) == [elements[n] for n in names]
+
+
+def test_a_task_about_switches_ends_when_macos_shows_them_as_asked():
+    d = Settings()
+    r, _, _, m, agent = run("Turn on Dark mode and Night Shift.", [DARK, SHIFT], driver=d)
+    assert r.ok and r.text == "Dark mode and Night Shift are on." and len(m.prompts) == 2 and agent.last is None
+
+
+@pytest.mark.parametrize("request_, says", [
+    ("Turn on the Dark mode switch", "Dark mode is on."), ("please switch off night shift", "Night Shift is off."),
+    ("Can you enable dark mode for me?", "Dark mode is on."),
+    ("Disable Night Shift and True Tone", "Night Shift and True Tone are off."),
+    ("Turn on Night Shift", ""), ("Turn on dark mode and Bluetooth", ""), ("Turn on dark mode in Obsidian", ""),
+    ("Turn on dark mode and close the window", ""), ("Is dark mode on?", ""), ("Turn on dark", ""),
+])
+def test_when_switches_are_all_there_is_to_do(request_, says, button):
+    states = {"Dark mode": "on", "Night Shift": "off", "True Tone": "off"}
+    shown = [button(name, 0, 0, role="switch", value=state) for name, state in states.items()]
+    assert switches.settled(request_, lambda: shown, {}) == says
+
+
+def test_switches_on_two_pages_are_remembered(button):
+    def page(name, state, more=()):
+        return lambda: [button(name, 0, 0, role="switch", value=state), *more]
+
+    known, request_ = {}, "Turn on Night Shift and Low power mode"
+    assert switches.settled(request_, page("Night Shift", "on"), known) == ""
+    assert switches.settled(request_, page("Low power mode", "off"), known) == ""
+    assert switches.settled(request_, page("Low power mode", "on"), known) == "Night Shift and Low power mode are on."
+    twin = button("Low power mode", 0, 90, role="switch", value="on")
+    assert switches.settled(request_, page("Low power mode", "on", [twin]), known) == ""

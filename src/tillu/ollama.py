@@ -11,6 +11,7 @@ from . import programs
 from .llm import ModelError, Ollama, require_local
 
 WAIT = 30.0  # seconds for it to answer
+LAST_LOOKS = 2.0  # and for a request that came later, because a busy server can miss one look
 USUAL = {("127.0.0.1", 11434), ("localhost", 11434)}  # any other address is a server that you run yourself
 
 
@@ -31,13 +32,12 @@ class Starter:
             if mine and not launch():
                 return False
             self.say()
-            deadline = time.monotonic() + WAIT
+            deadline, over = time.monotonic() + WAIT, False
             while time.monotonic() < deadline and not cancelled():
-                over = not mine and not self._starting.locked()  # the start that this call waits for has ended
+                if not (mine or over or self._starting.locked()):  # the start that this call waits for has ended
+                    over, deadline = True, min(deadline, time.monotonic() + LAST_LOOKS)
                 if self._answers():
                     return True
-                if over:
-                    return False
                 time.sleep(0.2)
             return False
         finally:

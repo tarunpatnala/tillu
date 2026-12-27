@@ -65,7 +65,7 @@ jobs:
           screencapture -x out/app.png || true
       - name: Keep the screenshots and logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mac-check
           path: out
