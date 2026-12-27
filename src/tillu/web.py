@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from urllib.parse import quote_plus
 
+from . import video
+
 # name said: (front page, results page)
 SITES = {
     "youtube": ("https://www.youtube.com", "https://www.youtube.com/results?search_query={}"),
@@ -54,6 +56,11 @@ class Visit:
         return f"Searched {name} for “{self.query}”." if self.query else f"Opened {name}."
 
 
+# "in full screen" where it ends a request, or stands before the site or the browser that ends it.
+_FULL = re.compile(rf",?(?: and| then)*(?: (?:make|put|show|get) it| go)?(?: (?:in|on|to|into)(?: the| a)?)? full[ -]?screen"
+                   rf"(?: mode)?(?=(?: (?:in|on|at|using|with) (?:the )?(?:{_any([*SITES, *BROWSERS])}))*$)")
+# Not a title to search for. "The" and "a" may start one: "The Office", "A Quiet Place".
+_UNNAMED = re.compile(r"(?:the (?:first|last|next|top)|any|my|something)\b|(?:it|this|that|one)$")
 _REQUEST = re.compile(
     rf"(?:(?:open|launch|start|go to|use|in|on)(?: up)? (?P<b1>{_any(BROWSERS)})(?: browser| app)?{_AND})?"
     rf"(?:(?:open|launch|go to|visit|load|on|in)(?: up)? (?:the )?(?P<s1>{_any(SITES)})(?: website| site| app)?(?:\.com)?"
@@ -68,16 +75,21 @@ _REQUEST = re.compile(
 
 def visit(request: str) -> Visit | None:
     """Where a request leads when it names a site or a browser to search with. None when the screen is needed for it."""
-    t = re.sub(r"\byou tube\b", "youtube", request)
-    m = _REQUEST.fullmatch(t)
+    t, full = re.sub(r"\byou tube\b", "youtube", request), ""
+    plain, found = _FULL.subn("", t)
+    m = _REQUEST.fullmatch(plain) if found and video.wanted(t).get(video.FULL) else None
+    if m and m["verb"] in {"play", "watch"} and not m["rest"]:
+        full = ", in full screen"  # a wish for the player, not a part of the title
+    else:
+        m = _REQUEST.fullmatch(t)
     if m is None:  # "open youtube and turn on dark mode": open it, then the model continues
         m = _THEN.fullmatch(t)
         return m and Visit(m["s1"], SITES[m["s1"]][0], m["b1"] or "", rest=m["rest"])
     verb, query = m["verb"], (m["q"] or "").strip(" ,.")
     site = m["s1"] or m["s2"] or m["s3"] or (verb if verb in SITES else None)
     browser = m["b1"] or m["b2"] or m["b3"] or ""
-    if site and verb in {"play", "watch", "find"} and re.match(r"(?:the (?:first|last|next|top)|any|my|something)\b", query):
-        return Visit(site, SITES[site][0], browser, rest=f"{verb} {query}{m['rest'] or ''}")
+    if site and verb in {"play", "watch", "find"} and _UNNAMED.match(query):
+        return Visit(site, SITES[site][0], browser, rest=f"{verb} {query}{m['rest'] or ''}{full}")
     if site is None:
         # "open safari and search for cats" is a web search. "search for cats" alone may mean the app in front.
         if not (browser and query and verb in {"search", "look up", "find"}):
@@ -90,7 +102,7 @@ def visit(request: str) -> Visit | None:
         return Visit(site, front, browser, rest=request)
     rest = _said(m["rest"])
     if verb in {"play", "watch"} and not rest:
-        rest = f"{verb} the video that fits “{query}” best"
+        rest = f"{verb} the video that fits “{query}” best{full}"
     return Visit(site, results.format(quote_plus(query)), browser, query, rest)
 
 

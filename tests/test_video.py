@@ -79,6 +79,15 @@ def test_done_is_checked_against_the_player():
     assert r.text == "It's playing in full screen." and d.history == [("full", True), ("playing", True)]
 
 
+def test_full_screen_survives_a_search_for_the_video():
+    d = Player(playing=True)
+    r, _, _, m, _ = run("Open YouTube and play Doomsday trailer in full screen",
+                        [click("DOOMSDAY | Official Trailer", 500, 300), done("It plays.")], driver=d)
+    assert d.calls[0] == ("open_url", "https://www.youtube.com/results?search_query=doomsday+trailer")
+    assert "best, in full screen\n" in m.prompts[0]
+    assert r.text == "It's playing in full screen." and d.history == [("full", True)]
+
+
 def test_a_play_button_that_is_not_a_video_is_never_pressed_unasked(button):
     d = FakeDriver(elements=[button("Play", 150, 450)])
     r, *_ = run("play a game of chess with me here", [done("It is your move.")], driver=d)
@@ -99,6 +108,9 @@ def test_a_task_about_something_else_may_press_anything():
 
 @pytest.mark.parametrize("start, request_, history", [
     ({}, "Play it in full screen", [("playing", True), ("full", True)]),
+    ({}, "Play it full screen", [("playing", True), ("full", True)]),
+    ({}, "Watch the trailer in fullscreen", [("playing", True), ("full", True)]),
+    ({}, "Play this on full screen", [("playing", True), ("full", True)]),
     ({"playing": True}, "Play it in full screen.", [("full", True)]),
     ({"playing": True, "full": True}, "Play it in full screen", []),
     ({"playing": True}, "Make the video full screen", [("full", True)]),

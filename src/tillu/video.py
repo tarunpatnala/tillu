@@ -30,7 +30,7 @@ _IT = r"(?: (?:it|this|that|(?:the|this|that) (?:video|trailer|film|movie|clip|s
 _I_WANT = r"(?:i want to |i'd like to |let me |let's )?"
 _WHOLE = [
     (re.compile(rf"(?:play|resume|unpause){_IT}(?: again)?"), {PLAY: True}),
-    (re.compile(rf"{_I_WANT}(?:play|watch|resume|see){_IT} (?:in|on) {_SCREEN}(?: mode)?"), {PLAY: True, FULL: True}),
+    (re.compile(rf"{_I_WANT}(?:play|watch|resume|see){_IT}(?: in| on)? {_SCREEN}(?: mode)?"), {PLAY: True, FULL: True}),
     (re.compile(rf"pause{_IT}"), {PLAY: False}),
     (re.compile(rf"(?:(?:make|put|show|get|turn|open){_IT} |go |switch )?(?:in |on |to |into )?{_SCREEN}{_IT}(?: mode)?"),
      {FULL: True}),

@@ -36,6 +36,36 @@ def test_these_need_the_screen(said):
     assert web.visit(quick.normalise(said)) is None
 
 
+@pytest.mark.parametrize("said", [
+    "Open YouTube and play Doomsday trailer in full screen.", "open youtube and watch doomsday trailer in fullscreen",
+    "open youtube and play doomsday trailer on full screen", "play doomsday trailer full screen on youtube",
+    "play doomsday trailer on youtube in full screen mode", "open youtube, play doomsday trailer and make it full screen",
+])
+def test_full_screen_is_a_wish_and_not_a_part_of_the_title(said):
+    v = web.visit(quick.normalise(said))
+    assert v.url == YT + "doomsday+trailer" and v.query == "doomsday trailer"
+    assert v.rest.endswith(" the video that fits “doomsday trailer” best, in full screen")
+
+
+@pytest.mark.parametrize("said,url,rest", [
+    ("open youtube, search for cats and play it full screen", YT + "cats", "play it full screen"),
+    ("open youtube and play it in full screen", "https://www.youtube.com", "play it, in full screen"),
+    ("search youtube for how to play games in full screen", YT + "how+to+play+games+in+full+screen", ""),
+    ("watch full screen fireplace on youtube", YT + "full+screen+fireplace",
+     "watch the video that fits “full screen fireplace” best"),
+    ("watch how to exit full screen on youtube", YT + "how+to+exit+full+screen",
+     "watch the video that fits “how to exit full screen” best"),
+])
+def test_full_screen_in_other_places(said, url, rest):
+    v = web.visit(quick.normalise(said))
+    assert (v.url, v.rest) == (url, rest)
+
+
+@pytest.mark.parametrize("title", ["The Office", "A Quiet Place", "the doomsday trailer"])
+def test_the_and_a_stay_in_the_search_since_titles_start_with_them(title):
+    assert web.visit(quick.normalise(f"Open YouTube and play {title}")).query == title.lower()
+
+
 def run(request, *replies, installed=()):
     d, model, ui = FakeDriver(), FakeModel(*replies), FakeUI()
     if installed:
