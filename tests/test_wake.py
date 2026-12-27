@@ -100,6 +100,67 @@ def test_the_talk_key_takes_over():
     assert requests == []
 
 
+class Scores:
+    """Gives each score between its two times, and 0 for ever once it was reset."""
+
+    def __init__(self, *scores):
+        self.scores, self.now = scores, 0.0
+
+    def feed(self, block):
+        self.now += len(block) / RATE
+        return max((score for start, end, score in self.scores if start <= self.now < end), default=0.0)
+
+    def reset(self):
+        self.now = 10**9
+
+
+def hear_scores(sounds, *scores):
+    names, requests, at = [], [], 0.0
+    ear = Listener(Scores(*scores), lambda: names.append(round(at, 1)),
+                   lambda request: requests.append((round(at, 1), round(len(request) / RATE, 1))), last_speech=loud_until)
+    for block, seconds in sounds:
+        for _ in range(round(seconds * 25)):
+            at += 0.04
+            ear.take(block)
+    return names, requests
+
+
+def test_the_name_is_heard_while_a_video_talks():
+    # The detector is unsure about the video at 2 s. You say the name at 5 s, and stop talking at 7 s.
+    video_then_you = [(BLOCK, 7), (QUIET, 2)]
+    names, (request,) = hear_scores(video_then_you, (2, 2.4, 0.6), (5, 5.6, 0.95))
+    assert names == [5.0] and request[1] == pytest.approx(4.4, abs=0.1)  # from 1.6 s before the name
+    # Still unsure, but more like the name than before: from there, without a sign. Less like it: from the first.
+    names, (request,) = hear_scores(video_then_you, (2, 2.4, 0.6), (5, 5.6, 0.65))
+    assert names == [] and request[1] == pytest.approx(4.4, abs=0.1)
+    names, (request,) = hear_scores(video_then_you, (2, 2.4, 0.6), (5, 5.6, 0.55))
+    assert names == [] and request[1] == pytest.approx(7.4, abs=0.1)
+    # The score of one name goes up and down, and the request still starts where it began.
+    names, (request,) = hear_scores(video_then_you, (2, 2.2, 0.55), (2.2, 2.8, 0.9), (2.8, 3, 0.6))
+    assert names == [2.2] and request[1] == pytest.approx(7.4, abs=0.1)
+
+
+def test_a_name_you_repeat_stays_in_the_request():
+    names, (request,) = hear_scores([(BLOCK, 5), (QUIET, 2)], (2, 2.6, 0.8), (3, 3.6, 0.95))
+    assert names == [2.0] and request[1] == pytest.approx(5.4, abs=0.1)
+
+
+def test_the_name_is_heard_right_after_a_request():
+    sounds = [(BLOCK, 3), (QUIET, 1), (BLOCK, 2), (QUIET, 2)]
+    names, requests = hear_scores(sounds, (2, 2.6, 0.6), (4.1, 4.7, 0.95))
+    assert names == [4.1] and [end for end, _ in requests] == [pytest.approx(3.9, abs=0.15), pytest.approx(6.9, abs=0.15)]
+    names, requests = hear_scores(sounds, (2, 4.2, 0.95))  # the same name, however long its score stays up
+    assert names == [2.0] and len(requests) == 1
+
+
+def test_a_dropped_name_does_not_come_back():
+    ear, names, _ = listen([(QUIET, 1.4), (BLOCK, 1)])
+    ear.forget()
+    for _ in range(25):
+        ear.take(BLOCK)
+    assert names == [1]
+
+
 def test_choose_the_macs_own_microphone_before_a_headset():
     devices = [{"name": "AirPods", "max_input_channels": 1}, {"name": "MacBook Pro Speakers", "max_input_channels": 0},
                {"name": "MacBook Pro Microphone", "max_input_channels": 1}]
@@ -176,9 +237,20 @@ def recording(name):
 
 def test_the_real_detector_knows_its_name():
     d = Detector()
-    assert d.feed(recording("tillu-open-safari")) > 0.8
+    score = d.feed(recording("tillu-open-safari"))
+    assert score > 0.8 and d.feed(QUIET[:100]) == score  # too short for a new one
     d.reset()
     assert d.feed(recording("tell-you-later")) < 0.3
+
+
+def test_the_real_detector_hears_the_next_request_at_once():
+    sound = recording("tillu-open-safari")[2 * RATE:]  # with a second of quiet at the end
+    names, requests = [], []
+    ear = Listener(Detector(), lambda: names.append(1), requests.append, last_speech=loud_until)
+    whole = np.concatenate([np.zeros(2 * RATE, "float32"), sound, sound])
+    for i in range(0, len(whole) - 639, 640):
+        ear.take(whole[i:i + 640])
+    assert len(names) == len(requests) == 2
 
 
 @pytest.mark.parametrize("whisper,parakeet,request_", [

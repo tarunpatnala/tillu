@@ -76,11 +76,12 @@ class Detector:
         self._audio = np.zeros(0, "float32")
         self._frames = np.zeros((0, 32), "float32")
         self._heard = np.zeros((0, 96), "float32")
+        self._last = 0.0
 
     def feed(self, audio: np.ndarray) -> float:
-        """Takes any amount of sound and returns the highest score in it."""
+        """Takes any amount of sound and returns the highest score in it, or the last score when it is too short for one."""
         self._audio = np.concatenate([self._audio, audio])
-        best = 0.0
+        scores = []
         while len(self._audio) >= HOP + 480:
             chunk, self._audio = self._audio[:HOP + 480], self._audio[HOP:]
             mel = self._mel.run(None, {self._mel.get_inputs()[0].name: (chunk * 32767)[None]})[0].reshape(-1, 32) / 10 + 2
@@ -89,8 +90,9 @@ class Detector:
                 got = self._embed.run(None, {self._embed.get_inputs()[0].name: self._frames[None, ..., None]})[0]
                 self._heard = np.concatenate([self._heard, got.reshape(1, 96)])[-self._span:]
                 if len(self._heard) == self._span:
-                    best = max(best, self._score(self._heard))
-        return best
+                    scores.append(self._score(self._heard))
+        self._last = max(scores, default=self._last)
+        return self._last
 
     def _score(self, x: np.ndarray) -> float:
         w = self._w
@@ -114,7 +116,7 @@ class Listener:
     """Feeds the microphone to the detector, and after the name collects the request until you stop talking.
 
     `on_name` is called only when the detector is sure. When it is not, the request is collected silently and Whisper
-    decides.
+    decides. The detector goes on listening meanwhile, because that may have been a video, and you may speak next.
     """
 
     def __init__(self, detector: Detector, on_name: Callable[[], None], on_request: Callable[[np.ndarray], None],
@@ -128,6 +130,9 @@ class Listener:
         self._past = np.zeros(0, "float32")
         self._request: np.ndarray | None = None
         self._looked = 0
+        self._told = False
+        self._best = 0.0  # the score that started the request
+        self._fresh = True  # the score was low since the last name, so a high one is a new name and not the same one
         self._drop = threading.Event()
 
     def start(self) -> None:
@@ -151,21 +156,25 @@ class Listener:
     def take(self, block: np.ndarray) -> None:
         if self._drop.is_set() or self.paused:
             self._drop.clear()
-            self._request = None
+            self._request, self._fresh = None, False
         if self.paused:
             self._past = self._past[:0]
             self.detector.reset()
             return
-        if self._request is not None:
-            self._collect(block)
-            return
         self._past = np.concatenate([self._past, block])[-int(BEFORE * RATE):]
         score = self.detector.feed(block)
-        if score >= self.doubt:
+        if score < self.doubt:
+            self._fresh = True
+        elif self._fresh and (self._request is None or (score > self._best and not self._told)):
             self._request, self._looked, self._named_at = self._past, len(self._past), len(self._past)
-            self._past = self._past[:0]
-            self._told = False
+            self._fresh, self._told, self._best = False, False, score
             self._tell(score)
+            return
+        if self._request is not None:
+            if not self._fresh:  # the score may still be rising
+                self._best = max(self._best, score)
+                self._tell(score)
+            self._collect(block)
 
     def _tell(self, score: float) -> None:
         if score >= self.threshold and not self._told:
@@ -176,8 +185,6 @@ class Listener:
         self.level = min(1.0, float(np.sqrt(np.mean(block**2))) * 12)
         self._request = np.concatenate([self._request, block])
         now = len(self._request)
-        if now - self._named_at < 0.5 * RATE:  # the score may still be rising
-            self._tell(self.detector.feed(block))
         if now - self._looked < 0.2 * RATE:
             return
         self._looked = now
@@ -185,6 +192,5 @@ class Listener:
         quiet = now / RATE - max(ended, named)
         said_more = ended > named + 0.2
         if quiet > (PAUSE if said_more else WAIT) or now / RATE > LONGEST:
-            request, self._request, self.level = self._request, None, 0.0
-            self.detector.reset()
+            request, self._request, self._fresh, self.level = self._request, None, False, 0.0
             self.on_request(request)
