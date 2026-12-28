@@ -175,7 +175,8 @@ class TilluApp(NSObject):
                 self.overlay.caption("I'll open again by myself once Tillu is on.", 30)
 
         self.overlay.hide()
-        self.panels.open_card(self.current_bounds(), f"{why}\n\nOpen System Settings?", answered)
+        # Lower than usual, because macOS puts its own question in the upper half.
+        self.panels.open_card(self.current_bounds(), f"{why}\n\nOpen System Settings?", answered, down=0.52)
         if not self.waiting_for_permission:
             self.waiting_for_permission = True
             threading.Thread(target=self.wait_for_permission, daemon=True).start()

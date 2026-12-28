@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from . import timers
 from .actions import Action
 from .keys import parse_combo
 from .web import _AND, BROWSERS, SITES, _any
@@ -162,6 +163,9 @@ def match(text: str) -> Action | None:
         return Action("press", keys=tuple(parse_combo(_COMBOS[t])))
     if a := _system(t):
         return a
+    if (length := timers.seconds(t)) is not None:
+        return Action("system", text=f"timer {length}",
+                      shown=f"Set a timer for {timers.in_words(length)}" if length else "Cancel the timer")
     if m := _FOLDER.fullmatch(t):
         name = (m["alone"] or m["name"]).title()
         return Action("system", text=f"folder {'' if name == 'Home' else name}".strip(), shown=f"Open {name}")

@@ -77,7 +77,7 @@ def test_open_sticky_notes_needs_no_model():
     ("Open Notes and find the one about the car", "Notes"), ("Go to Notes, delete the last one", "Notes"),
     ("In Notes open the shopping list", "Notes"), ("Tick off milk in my reminders", "Reminders"),
     ("What's on my calendar today", "Calendar"), ("Show me my calendar", "Calendar"),
-    ("Set a timer for ten minutes", "Clock"), ("Change the title to Today in Obsidian", "Obsidian")])
+    ("Set an alarm for 7 am", "Clock"), ("Change the title to Today in Obsidian", "Obsidian")])
 def test_it_goes_to_the_app_before_the_model_sees_the_screen(request_, app):
     r, d, m = run(request_, DONE)
     assert r.ok and d.calls == [("open_app", app)] and not m.picks

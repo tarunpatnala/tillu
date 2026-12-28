@@ -25,7 +25,8 @@ macOS 27.0 and 26.7. The first ones need no model:
 |---|---|
 | "Open sticky notes" | Stickies opens, in 3 to 4 seconds |
 | "Create a new sticky note saying call the plumber", and the same for a note, an event and a folder | Made, in 4 to 7 seconds each |
-| "Remind me to call mom tomorrow at 6 pm" (macOS 26.7) | Made, and it reads the time back: "It goes off tomorrow at 6:00 PM" |
+| "Set a timer for three seconds" | Rings on time, with a message |
+| "Remind me to call mom tomorrow at 6 pm" | Made, and it reads the time back: "It goes off tomorrow at 6:00 PM" |
 | "Open Figma", which is not installed | It says so and clicks nothing |
 | A click that would land in the app behind | Refused |
 
@@ -36,6 +37,9 @@ With the 4B model on macOS 27.0, on requests it was not built around:
 | "Create a new sticky note saying call the plumber", before that worked without the model | 4 |
 | "Open TextEdit and write hello from Tillu" | 2 |
 | "Open System Settings and go to Appearance" | 2 |
+
+Not everything went well. It found "serendipity" in the Dictionary and then got stuck. In Clock it set a timer for 15 minutes
+and said ten, so Tillu keeps timers itself now. Longer tasks in apps it has not seen are still hit and miss with the 4B model.
 
 macOS 27.3 was not available to test on. Its page for the permission has a new name, and Tillu checks by itself whether its
 clicks arrive.

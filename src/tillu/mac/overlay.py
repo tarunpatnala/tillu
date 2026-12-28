@@ -338,11 +338,12 @@ class Panels(NSObject):
             done(text)
 
     @objc.python_method
-    def open_card(self, bounds: Rect, question: str, done) -> None:
+    def open_card(self, bounds: Rect, question: str, done, down: float = 0.24) -> None:
+        """`down` is how far down the screen it goes, from 0 to 1."""
         self.close_card(False)
         lines = sum(1 + len(line) // 52 for line in question.split("\n"))
         w, h = 460, 156 + 19 * max(0, lines - 4)  # there is room for four
-        rect = cocoa_rect(Rect(bounds.x + (bounds.w - w) / 2, bounds.y + bounds.h * 0.24, w, h))
+        rect = cocoa_rect(Rect(bounds.x + (bounds.w - w) / 2, bounds.y + bounds.h * down, w, h))
         self.card, glass = self._glass(rect, NSStatusWindowLevel)
         self.card_done = done
         self.card.on_cancel = lambda: self.close_card(False)

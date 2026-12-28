@@ -189,7 +189,6 @@ TASKS = {
     "folder": ("Create a new folder called Work on the desktop", lambda r: Path("~/Desktop/Work").expanduser().is_dir()),
     "setting": ("Open System Settings and go to Appearance", lambda r: "appearance" in driver.frame().window.lower()),
     "word": ("Look up the word serendipity in the Dictionary", in_app("Dictionary", "serendipity")),
-    "timer": ("Set a timer for ten minutes", in_app("Clock", "pause", "9:")),
 }
 
 
@@ -201,6 +200,7 @@ MADE = {
     "Remind me to call mom tomorrow at 6 pm": lambda r: "goes off tomorrow at 6:00" in r.text.replace("\u202f", " "),
     "Add an event tomorrow at 3 pm called Dentist": in_app("Calendar", "dentist"),
     "Create a new folder called Work on the desktop": TASKS["folder"][1],
+    "Set a timer for three seconds": lambda r: time.sleep(4) or any(w.owner == "osascript" for w in windows.on_screen()),
     "What is 25 times 48": lambda r: r.text == "25 × 48 = 1,200",
 }
 
@@ -226,8 +226,9 @@ def made():
             r = agent.run(request)
             took = time.monotonic() - t
             time.sleep(1.5)
+            ok = r.ok and bool(passed(r))
             picture(f"made-{n}", Image.open(io.BytesIO(driver.frame().image)))
-            return r.ok and bool(passed(r)), f"{r.text} {took:.1f} s, {driver.front()[0]} in front, {r.steps}"
+            return ok, f"{r.text} {took:.1f} s, {driver.front()[0]} in front, {r.steps}"
 
 
 def do(name):

@@ -7,6 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from ..timers import in_words
 from .events import Input
 
 STEP = 12  # percent of the volume, about two presses of its key
@@ -25,6 +26,8 @@ def run(what: str, keys: Input) -> str:
         return _dark_mode(rest == "on")
     if name in ("mute", "unmute"):
         return _mute(name == "mute")
+    if name == "timer":
+        return _timer(int(rest))
     if name == "folder":
         place = Path("/Applications") if rest == "Applications" else Path.home() / rest
         subprocess.run(["/usr/bin/open", str(place)], check=True, timeout=15)
@@ -43,6 +46,24 @@ def run(what: str, keys: Input) -> str:
         keys.special(key)
         time.sleep(0.05)
     return f"Pressed the {what} key."
+
+
+# A program of its own, so that it goes on when Tillu is closed. Its last word is how `pkill` finds it.
+_RING = """sleep "$0"
+for n in 1 2 3; do /usr/bin/afplay /System/Library/Sounds/Glass.aiff; done &
+exec /usr/bin/osascript -e "display dialog \\"Time is up: $1.\\" with title \\"Tillu\\" buttons {\\"OK\\"}" """
+_MARK = "tillu-timer"
+
+
+def _timer(length: int) -> str:
+    if not length:
+        found = subprocess.run(["/usr/bin/pkill", "-f", f"{_MARK}$"], timeout=10).returncode == 0
+        return "The timer is cancelled." if found else "No timer is running."
+    nowhere = subprocess.DEVNULL
+    subprocess.Popen(["/bin/sh", "-c", _RING, str(length), in_words(length), _MARK], stdin=nowhere, stdout=nowhere,
+                     stderr=nowhere, start_new_session=True)
+    ends = time.strftime("%H:%M", time.localtime(time.time() + length))
+    return f"The timer is set for {in_words(length)}, until {ends}."
 
 
 def _volume(to: str) -> str:
