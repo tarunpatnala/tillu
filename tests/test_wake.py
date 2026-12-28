@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from conftest import FakeDriver, FakeModel, FakeUI
 
+from tillu import wake
 from tillu.agent import Agent
 from tillu.config import Config
 from tillu.voice import Mic, Recorder, Speech, Transcriber, choose, reworded
@@ -326,3 +327,43 @@ def test_whisper_does_not_try_for_a_minute(once, tries, most):
 
 def test_a_request_that_whisper_only_repeats_asks_for_nothing():
     assert after_name("Tillu, good morning. " * 30) == ""
+
+
+def answer(*parts, over_at=None):
+    """Feeds a reply with (seconds, loud) parts, 80 ms at a time, and says what came of it."""
+    reply = wake.Reply(last_speech=lambda audio: (np.flatnonzero(audio)[-1] + 1) / RATE if audio.any() else 0.0)
+    out = []
+    listening = threading.Thread(target=lambda: out.append(reply.wait()))
+    listening.start()
+    time.sleep(0.05)
+    for seconds, loud in parts:
+        for _ in range(int(seconds / 0.08)):
+            reply.hear(np.full(int(0.08 * RATE), float(loud), "float32"))
+    if over_at:
+        reply.over.set()
+    listening.join(5)
+    return "still listening" if listening.is_alive() else out[0]
+
+
+def test_an_answer_ends_when_you_stop_talking():
+    heard = answer((1.0, 0), (1.5, 1), (2.0, 0))
+    assert 3 < len(heard) / RATE < 4.5
+
+
+def test_a_pause_to_think_does_not_end_it():
+    heard = answer((0.5, 0), (0.6, 1), (0.9, 0), (0.6, 1), (2.0, 0))
+    assert np.count_nonzero(heard) / RATE > 1.0
+
+
+def test_no_answer_ends_it_after_a_while():
+    assert answer((9.0, 0)) is None
+
+
+def test_it_stops_listening_when_you_type():
+    assert answer((1.0, 0), over_at=1) is None
+
+
+@pytest.mark.parametrize("said, meant", [
+    ("Tillu, the second one", "the second one"), ("ten minutes", "ten minutes"), ("Tillu.", "Tillu."), ("", "")])
+def test_an_answer_may_start_with_the_name(said, meant):
+    assert wake.without_name(said) == meant

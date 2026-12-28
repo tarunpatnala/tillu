@@ -207,7 +207,7 @@ def say(mac, a, whisper_wrote, sure=True):
     if sure:
         a.woken()
     heard = []
-    a.named = lambda request, real=a.named: (heard.append(request), real(request))
+    a.named = lambda request, sure=True, real=a.named: (heard.append(request), real(request, sure))
     a.request_heard(np.zeros(16000, "float32"))
     mac.pump(lambda: heard)
     del a.named
@@ -329,7 +329,7 @@ def test_the_sound_is_back_before_an_answer_reaches_a_waiting_task(mac):
     a = mac.start()
     mac.speaker.slow, found = 0.15, []
     a.transcriber = MagicMock(request=lambda audio: "by name", text=lambda audio: "by key")
-    a.heard = lambda text: found.append((text, mac.speaker.level))
+    a.heard = lambda text, _sure: found.append((text, mac.speaker.level))
     a.woken()
     mac.pump(lambda: mac.speaker.level == 15)
     a.request_heard(np.zeros(16000, "float32"))
@@ -494,6 +494,112 @@ def updating(mac, monkeypatch):
     a = mac.start()
     a.updater = MagicMock(check=MagicMock(return_value=["Hear better", "Click better"]))
     return app, a, app.NSApplication.sharedApplication().terminate_
+
+
+class Talk:
+    """`say`, the microphone and the speech models, in a conversation. Remembers what was said aloud, in order."""
+
+    def __init__(self, mac, a, *answers):
+        self.said, self.answers, self.mic_open = [], list(answers), []
+        a.say = lambda text: self.said.append(text) or True
+        a.hear_answer = lambda reply: (self.mic_open.append(a.listener.paused), self._next())[1]
+        a.listener = MagicMock(paused=False)
+        a.cfg.listen = True
+        a.panels.typed = lambda: ""
+        a.transcriber = MagicMock(text=lambda audio: audio, unsure=False)
+
+    def _next(self):
+        return self.answers.pop(0) if self.answers else None
+
+
+def test_a_question_is_said_and_the_answer_needs_no_name(mac):
+    a = mac.start(DONE)
+    talk = Talk(mac, a, "ten minutes")
+    a.submit("set a timer")
+    mac.pump(lambda: not a.busy)
+    assert talk.said == ["For how long?"] and mac.driver.calls == [("system", "timer 600")]
+    assert talk.mic_open == [True] and a.listener.paused is False  # it does not listen for its name in its own words
+
+
+def test_only_questions_are_said_and_no_thoughts_or_results(mac):
+    a = mac.start(click("Next"), DONE)
+    talk = Talk(mac, a)
+    a.submit("press the next button here")
+    mac.pump(lambda: a.overlay.view.caption == "Finished.")
+    time.sleep(0.05)
+    assert talk.said == []
+
+
+def test_an_answer_it_did_not_catch_is_asked_for_once_more(mac):
+    a = mac.start(DONE)
+    talk = Talk(mac, a, "", "Tillu, ten minutes")
+    a.submit("set a timer")
+    mac.pump(lambda: not a.busy)
+    assert talk.said == ["For how long?", "Sorry, I did not catch that."] and mac.driver.calls == [("system", "timer 600")]
+
+
+def test_a_question_nobody_answers_stays_open_without_nagging(mac):
+    a = mac.start(DONE)
+    talk = Talk(mac, a)
+    a.submit("set a timer")
+    mac.pump(lambda: "or type it" in a.overlay.view.caption)
+    assert talk.said == ["For how long?"] and a.panels.bar is not None and a.busy and a.listener.paused is False
+    a.panels.close_bar("five minutes")
+    mac.pump(lambda: not a.busy)
+    assert mac.driver.calls == [("system", "timer 300")]
+
+
+def test_what_you_are_typing_wins_over_what_it_hears(mac):
+    a = mac.start(DONE)
+    Talk(mac, a, "the television")
+    a.panels.typed = lambda: "ten min"
+    a.submit("set a timer")
+    mac.pump(lambda: a.panels.bar is not None)
+    time.sleep(0.05)
+    mac.pump(lambda: True)
+    assert a.panels.bar is not None and mac.driver.calls == []
+    a.panels.close_bar("ten minutes")
+    mac.pump(lambda: not a.busy)
+    assert mac.driver.calls == [("system", "timer 600")]
+
+
+def test_stop_is_an_answer_as_well(mac):
+    a = mac.start(DONE)
+    Talk(mac, a, "Stop.")
+    a.submit("set a timer")
+    mac.pump(lambda: not a.busy)
+    assert mac.driver.calls == [] and a.panels.bar is None
+
+
+def test_a_card_is_said_but_only_the_mouse_answers_it(mac):
+    a = mac.start(click("Send"), DONE)
+    talk = Talk(mac, a, "yes do it")
+    a.submit("send this off now")
+    mac.pump(lambda: a.panels.card is not None and talk.said)
+    assert talk.said == ["Shall I click Send? Please choose on the screen."] and not talk.mic_open and not mac.driver.calls
+    a.panels.cardYes_(None)
+    mac.pump(lambda: not a.busy)
+    assert len(mac.driver.calls) == 1
+
+
+@pytest.mark.parametrize("settings, said, heard", [({"ask_aloud": False}, 0, 0), ({"listen": False}, 1, 0)])
+def test_the_settings_for_talking(mac, settings, said, heard):
+    a = mac.start(DONE)
+    talk = Talk(mac, a, "ten minutes")
+    for name, value in settings.items():
+        setattr(a.cfg, name, value)
+    a.submit("set a timer")
+    mac.pump(lambda: a.panels.bar is not None)
+    time.sleep(0.1)
+    assert (len(talk.said), len(talk.mic_open)) == (said, heard)
+    a.stop("Stopped.")
+    mac.pump(lambda: not a.busy)
+
+
+def test_how_things_sound(mac):
+    app = sys.modules["tillu.mac.app"]
+    assert app.spoken("I'm stuck. “Press cmd+n” changes nothing.\nWhat now?") == (
+        "I'm stuck. Press command n changes nothing.. What now?".replace("..", "."))
 
 
 def test_an_update_waits_for_your_click_and_then_restarts(mac, updating):

@@ -40,10 +40,10 @@ def click(target="Next", **k):
 DONE = {"thought": "t", "action": "done", "answer": "All done."}
 
 
-def run(request, *replies, driver=None, picked=""):
+def run(request, *replies, driver=None, picked="", answer="the blue one"):
     d, m = driver or Mac(), FakeModel(*replies)
     m.picked = picked
-    return Agent(d, m, FakeUI(), Config(), settle=0.05).run(request), d, m
+    return Agent(d, m, FakeUI(answer=answer), Config(), settle=0.05).run(request), d, m
 
 
 @pytest.mark.parametrize("said, app", [
@@ -85,9 +85,9 @@ def test_it_goes_to_the_app_before_the_model_sees_the_screen(request_, app):
 
 
 def test_the_model_chooses_the_app_when_the_request_does_not_say():
-    r, d, m = run("Write an email to Sam about the meeting", DONE, picked="Mail")
-    assert r.ok and d.calls == [("open_app", "Mail")] and "App in front: Mail" in m.prompts[0]
-    assert m.picks == ["Open now: Claude, window “Window”\nRequest: Write an email to Sam about the meeting"]
+    r, d, m = run("Look up the way to the airport", DONE, picked="Safari")
+    assert r.ok and d.calls == [("open_app", "Safari")] and "App in front: Safari" in m.prompts[0]
+    assert m.picks == ["Open now: Claude, window “Window”\nRequest: Look up the way to the airport"]
 
 
 @pytest.mark.parametrize("request_", [
@@ -105,8 +105,8 @@ def test_the_browser_that_is_open_will_do():
 
 
 def test_an_app_that_is_not_there_is_said_and_nothing_is_clicked(button):
-    r, d, m = run("Open Figma", driver=Mac(elements=[button("New chat", 200, 100)]))
-    assert not r.ok and "can't find an app called “figma”" in r.text and d.calls == [] and not m.prompts
+    r, d, m = run("Open Figma", driver=Mac(elements=[button("New chat", 200, 100)]), answer="no")
+    assert not r.ok and "can't find an app called figma" in r.text and d.calls == [] and not m.prompts
 
 
 def test_unless_there_is_something_of_that_name_on_the_screen(button):

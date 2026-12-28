@@ -126,6 +126,14 @@ def has_time(text: str) -> bool:
     return _TIME.search(text) is not None
 
 
+def has_no_time(request: str, have: dict[str, Path]) -> bool:
+    """Is this an event that does not say when? Then "at 3" would complete it."""
+    if new(request, have) is not None:
+        return False
+    made = new(f"{request.rstrip(' .!')} at 3", have)
+    return made is not None and made.what == "event"
+
+
 def _without_app(request: str, have: dict[str, Path]) -> tuple[str, str]:
     """The request without "open Notes and" at the start and "in Notes" at the end, and the app that these name."""
     app = apps.meant(request, have)

@@ -22,6 +22,8 @@ BEFORE = 1.6  # seconds kept from before the detector fired: the name itself, an
 PAUSE = 0.8  # this much quiet after your words ends the request
 WAIT = 4.0  # how long it waits for a request after the name alone
 LONGEST = 20.0
+ANSWER = 8.0  # how long it waits for you to start answering a question
+THINKING = 1.2  # and this much quiet ends the answer. More than PAUSE, because people think while they answer
 # Full sentences work better as a hint than the name alone. They ask for nothing, so an echo of the hint is harmless.
 HINT = "Tillu, good morning. Hey Tillu, thank you. Tillu, well done."
 _SMALL_TALK = re.compile(r"(?:(?:good (?:morning|afternoon|evening|night|day)|thank you|thanks|well done|hello|hey|hi|okay"
@@ -194,3 +196,43 @@ class Listener:
         if quiet > (PAUSE if said_more else WAIT) or now / RATE > LONGEST:
             request, self._request, self._fresh, self.level = self._request, None, False, 0.0
             self.on_request(request)
+
+
+class Reply:
+    """Hears the answer to a question. It needs no name, because Tillu has just asked, and it ends when you stop talking."""
+
+    def __init__(self, last_speech: Callable[[np.ndarray], float] = last_speech):
+        self.last_speech = last_speech
+        self.level = 0.0
+        self.over = threading.Event()  # it was answered in another way, or is not wanted any more
+        self._sound: queue.SimpleQueue[np.ndarray] = queue.SimpleQueue()
+
+    def hear(self, block: np.ndarray) -> None:
+        """From the audio thread, so it only hands over."""
+        self._sound.put(block)
+
+    def wait(self) -> np.ndarray | None:
+        """What you said, or None when you said nothing for a while or it is over."""
+        while not self._sound.empty():  # from before, such as the end of the question itself
+            self._sound.get()
+        said, looked = np.zeros(0, "float32"), 0
+        while not self.over.is_set():
+            try:
+                block = self._sound.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            self.level = min(1.0, float(np.sqrt(np.mean(block**2))) * 12)
+            said = np.concatenate([said, block])
+            if len(said) - looked < 0.2 * RATE:
+                continue
+            looked, now, ended = len(said), len(said) / RATE, self.last_speech(said)
+            if ended and now - ended > THINKING or now > LONGEST:
+                return said if ended else None
+            if not ended and now > ANSWER:
+                return None
+        return None
+
+
+def without_name(answer: str) -> str:
+    """People say the name in an answer as well: "Tillu, the second one"."""
+    return after_name(answer) or answer

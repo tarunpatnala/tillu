@@ -76,6 +76,11 @@ def _risky(name: str, role: str) -> bool:
     return RISKY.search(name) is not None
 
 
+def is_chat(app: str, title: str) -> bool:
+    """Is a conversation open in this window?"""
+    return app.lower() in CHAT_APPS or app.lower() in BROWSERS and _CHAT_SITES.search(title) is not None
+
+
 def _may_send(frame: Frame, field: str | None) -> bool:
     """Could Return send something from here? `field` is the name of the text field in use, None when there is none.
 

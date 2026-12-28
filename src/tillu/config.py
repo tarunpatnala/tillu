@@ -53,7 +53,18 @@ class Config:
     words: list[str] = field(default_factory=list)
     # Turn the Mac's sound down while you speak to it, so that a video does not end up in the request.
     quieter: bool = True
+    # Say questions aloud when it needs something from you, and hear your answer without its name. Never thoughts or steps.
+    ask_aloud: bool = True
+    # Read every answer aloud as well.
     speak: bool = False
+    # A name from `say -v '?'`, or empty for the voice macOS uses.
+    voice: str = ""
+    # The apps you prefer where several can do the same. Empty: it asks once and then writes your answer here.
+    note_app: str = ""
+    message_app: str = ""
+    mail_app: str = ""
+    music_app: str = ""
+    call_app: str = ""
     # Days to keep the logs of your requests. 0 keeps them all.
     keep_logs: int = 14
     # Ask before actions in these apps, whatever the action is.

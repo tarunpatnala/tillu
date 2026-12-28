@@ -232,7 +232,7 @@ def cmd_do(cfg, args) -> int:
     from .mac.driver import MacDriver
 
     driver = MacDriver(cfg)
-    agent = Agent(driver, _client(cfg), TerminalUI(), cfg, config.LOG_DIR)
+    agent = Agent(driver, _client(cfg), TerminalUI(), cfg, config.LOG_DIR, remember=config.save)
     try:
         return 0 if agent.run(" ".join(args.request)).ok else 1
     except KeyboardInterrupt:

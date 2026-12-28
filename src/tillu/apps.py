@@ -78,6 +78,18 @@ def names_of(app: str, apps: dict[str, Path]) -> list[str]:
     return [said for said, name in _spoken(apps, ordinary=True).items() if name == app]
 
 
+def names_in(text: str, apps: dict[str, Path]) -> list[str]:
+    """The apps that a short answer names, such as "WhatsApp, please"."""
+    found = [name for said, name in _spoken(apps, ordinary=True).items() if re.search(rf"\b{re.escape(said)}\b", text, re.I)]
+    if not found:
+        try:
+            found = [find(re.sub(r"^\W*(?:in|on|with|use|the|open|please|i mean|i meant) |[ ,]*please\W*$|[.!?]+$", "", text,
+                                 flags=re.I), apps)[0]]
+        except LookupError:
+            pass
+    return list(dict.fromkeys(found))
+
+
 _VERB = (r"(?:create|make|write|take|add|type|search|find|look|play|send|show|turn|click|press|start|set|open|go|read|check"
          r"|put|paste|draw|calculate|tell|delete|change|rename)\b")
 

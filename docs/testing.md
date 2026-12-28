@@ -44,6 +44,24 @@ and said ten, so Tillu keeps timers itself now. Longer tasks in apps it has not 
 macOS 27.3 was not available to test on. Its page for the permission has a new name, and Tillu checks by itself whether its
 clicks arrive.
 
+## Asking when something is unclear
+
+On cloud Macs with macOS 27.0 and 26.7, with the real voice and speech models. The answers were spoken by macOS voices and
+played in as the microphone.
+
+| Request | What Tillu says | Answer | Result |
+|---|---|---|---|
+| "Set a timer" | "For how long?" | "ten minutes" | A timer for 10 minutes |
+| "Open Figma", which is not installed | "I can't find an app called figma. Which app do you mean?" | "sticky notes please" | Stickies opens |
+| "Set an alarm" | "For what time?" | "never mind" | It stops |
+| "Remind me" | "What should I remind you of?" | nothing | The question stays on the screen, without nagging |
+
+Answers of a few words, such as "yes" or "the second one", were understood in 38 to 40 of 40 cases with five voices.
+
+What to ask about is known in code. The 4B model let 13 of 16 unclear requests pass. Told to look harder, it caught them all,
+but also asked about 14 of 26 clear ones, such as "Set an alarm for 7 am": "time zone". The code catches 11 of those 16 and
+asked nothing needless in 134 clear requests. It was written with these examples at hand, so expect a little less.
+
 ## Tasks with the 4B model
 
 A browser window stood in for the desktop, with small copies of a settings app, a mail app, a file list, a notes app and a
@@ -142,6 +160,7 @@ uv run --with playwright playwright install chromium   # once
 uv run --with playwright python evals/run.py --model hf.co/mradermacher/Holo-3.1-4B-GGUF:Q4_K_M
 uv run python evals/mac_check.py out                   # on a Mac. It takes over the mouse for a minute
 uv run python evals/mac_system.py out                  # on a Mac: volume, dark mode, dictation, login
+uv run python evals/mac_talk.py out                    # on a Mac: ask aloud, and hear the answer
 uv run python evals/mac_new.py out                     # on a Mac: clicks, and staying in the app, with another one in front
 uv run python evals/mac_new.py out sticky note sum     # on a Mac: the same with the screen model, on requests it was not built for
 ```

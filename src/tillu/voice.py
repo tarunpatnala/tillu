@@ -258,6 +258,7 @@ class Speech:
         self.mixed = language if language in COMMANDS else ""
         self.whisper = Transcriber(whisper, "en" if self.mixed else language, words=words, once=bool(self.mixed))
         self.scribe = Scribe(words=words) if uses_scribe(language, accurate) else None
+        self.unsure = False  # the last request may have been misheard, so it is worth asking
 
     def load(self) -> None:
         self.whisper.load()
@@ -275,22 +276,30 @@ class Speech:
 
     def text(self, audio: np.ndarray) -> str:
         """Speech you held the talk key for."""
-        text = self._write(audio)
+        text, self.unsure = self._write(audio), False
         if self.mixed:
             return self._mixed(text, lambda: corrected(self.whisper.text(audio), self.words), named=False)
         if not (text and self.makes_sense(text)):  # else there is no need to wait for the slower one
-            text = self._pick(text, corrected(self.whisper.text(audio), self.words))
+            other = corrected(self.whisper.text(audio), self.words)
+            self.unsure = self._doubtful(text, other)
+            text = self._pick(text, other)
         return _as_said(text)
 
     def request(self, audio: np.ndarray) -> str | None:
         """What follows the name, "" when nothing does, None when Whisper did not hear the name."""
         from .wake import HINT, after_name
 
+        self.unsure = False
         request = after_name(self.whisper.text(audio, hint=HINT))
         request = request and corrected(request, self.words)
         if self.mixed and request is not None:
             return self._mixed(self._write(audio), lambda: request, named=True)
-        return request and _as_said(self._pick(reworded(request, self._write(audio)), request))
+        if not request:
+            return request
+        wrote = self._write(audio)
+        better = reworded(request, wrote)
+        self.unsure = self._doubtful(better or wrote, request)
+        return _as_said(self._pick(better, request))
 
     def _mixed(self, scribe: str, whisper: Callable[[], str], named: bool) -> str:
         """A command in your language, or else English that both models heard alike. "" for anything else.
@@ -305,11 +314,21 @@ class Speech:
         better = reworded(request, scribe)
         return _as_said(self._pick(better, request)) if better and is_english(request, better, self.mixed) else ""
 
+    def _doubtful(self, scribe: str, whisper: str) -> bool:
+        """Did the two write down mostly different words, and neither of them a command that it knows?"""
+        return differ(scribe, whisper) and not self.makes_sense(scribe) and not self.makes_sense(whisper)
+
     def _pick(self, scribe: str, whisper: str) -> str:
         """Prefer Parakeet, unless only Whisper's wording makes sense as a command."""
         if not scribe or not whisper:
             return scribe or whisper
         return whisper if self.makes_sense(whisper) > self.makes_sense(scribe) else scribe
+
+
+def differ(a: str, b: str) -> bool:
+    """Did two models write down mostly different words for the same sound?"""
+    one, two = _plain(a), _plain(b)
+    return bool(one and two) and distance(one, two) > max(1, 0.4 * max(len(one), len(two)))
 
 
 def _as_said(text: str) -> str:

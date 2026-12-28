@@ -43,7 +43,9 @@ from Foundation import NSAttributedString
 
 from ..driver import Rect
 
-ORANGE = (1.0, 0.36, 0.10)
+SKY = (0.30, 0.72, 1.0)
+INK = (0.06, 0.075, 0.09)  # for what has to stand out from the blue, and round it on a white page
+GREY = (0.85, 0.865, 0.885)
 _ALL_SPACES = (NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary
                | NSWindowCollectionBehaviorStationary)
 _POINTER = [(0, 0), (0, 22), (5.2, 17.2), (9, 25.4), (12.6, 23.8), (9, 15.8), (16, 15.4)]
@@ -94,10 +96,10 @@ class LayerView(NSView):
     @objc.python_method
     def ring_at_label_(self, x, y, label):
         r = 24 + 4 * math.sin(self.pulse * 4)
-        for radius, alpha, width in ((r + 7, 0.25, 7), (r, 1.0, 3)):
+        for radius, rgb, alpha, width in ((r + 7, SKY, 0.3, 7), (r, INK, 0.55, 5.5), (r, SKY, 1.0, 3.5)):
             path = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(x - radius, y - radius, 2 * radius, 2 * radius))
             path.setLineWidth_(width)
-            _color(ORANGE, alpha).setStroke()
+            _color(rgb, alpha).setStroke()
             path.stroke()
         self.tag_(x, y + r + 12, label)
 
@@ -105,7 +107,7 @@ class LayerView(NSView):
     def tag_(self, x, y, text):
         if not text:
             return
-        s = _attributed(text[:60], 13, NSColor.whiteColor())
+        s = _attributed(text[:60], 13, _color(INK))
         size = s.size()
         w, h = size.width + 18, size.height + 8
         bounds = self.bounds().size
@@ -114,7 +116,7 @@ class LayerView(NSView):
         while any(abs(y - ty) < h and x < tx + tw and tx < x + w for tx, ty, tw in self.tags):
             y += h + 3
         self.tags.append((x, y, w))
-        _color(ORANGE).setFill()
+        _color(SKY).setFill()
         NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(NSMakeRect(x, y, w, h), 7, 7).fill()
         s.drawAtPoint_(NSMakePoint(x + 9, y + 4))
 
@@ -128,14 +130,14 @@ class LayerView(NSView):
         path.closePath()
         NSGraphicsContext.saveGraphicsState()
         glow = NSShadow.alloc().init()
-        glow.setShadowColor_(_color(ORANGE, 0.8))
+        glow.setShadowColor_(_color(SKY, 0.8))
         glow.setShadowBlurRadius_(14)
         glow.set()
-        _color(ORANGE).setFill()
+        _color(SKY).setFill()
         path.fill()
         NSGraphicsContext.restoreGraphicsState()
-        NSColor.whiteColor().setStroke()
-        path.setLineWidth_(1.8)
+        _color(INK, 0.9).setStroke()
+        path.setLineWidth_(1.6)
         path.stroke()
         self.tag_(x + 30, y + 34, self.label)
 
@@ -143,15 +145,15 @@ class LayerView(NSView):
     def pill(self):
         text = self.caption if self.caption else "Listening…"
         bounds = self.bounds().size
-        s = _attributed(text[:400], 15, NSColor.whiteColor())
+        s = _attributed(text[:400], 15, _color(GREY))
         limit = min(620, bounds.width - 120)
         box = s.boundingRectWithSize_options_((limit, 400), 1)  # 1 = NSStringDrawingUsesLineFragmentOrigin
         tw, th = math.ceil(box.size.width) + 2, math.ceil(box.size.height)
         w, h = tw + 62, max(44, th + 22)
         x, y = (bounds.width - w) / 2, bounds.height - h - 96
-        NSColor.colorWithSRGBRed_green_blue_alpha_(0.09, 0.08, 0.08, 0.94).setFill()
+        _color(INK, 0.95).setFill()
         NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(NSMakeRect(x, y, w, h), 16, 16).fill()
-        _color(ORANGE).setFill()
+        _color(SKY).setFill()
         r = 6 + (9 * self.level if self.level is not None else 1.6 * math.sin(self.pulse * 5))
         NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(x + 26 - r, y + h / 2 - r, 2 * r, 2 * r)).fill()
         s.drawWithRect_options_(NSMakeRect(x + 46, y + (h - th) / 2, tw, th), 1)
@@ -207,11 +209,11 @@ class Overlay:
         self.hide_at = time.monotonic() + linger if linger else None
         self.show()
 
-    def listen(self, source) -> None:
-        """`source` returns the microphone level, or None to stop showing it."""
+    def listen(self, source, keep: bool = False) -> None:
+        """`source` returns the microphone level, or None to stop showing it. `keep` leaves a question there."""
         self.level_source = source
         self.view.level = 0.0 if source else None
-        if source:
+        if source and not keep:
             self.view.caption, self.view.marks, self.view.pointer, self.hide_at = "", [], None, None
         self.show()
 
@@ -305,11 +307,11 @@ class Panels(NSObject):
         return panel, glass
 
     @objc.python_method
-    def open_bar(self, bounds: Rect, placeholder: str, done) -> None:
-        """`done` gets the text, or None when it is dismissed."""
+    def open_bar(self, bounds: Rect, placeholder: str, done, down: float = 0.24) -> None:
+        """`done` gets the text, or None when it is dismissed. `down` is how far down the screen it goes, from 0 to 1."""
         self.close_bar(None)
         w = min(620, bounds.w - 80)
-        rect = cocoa_rect(Rect(bounds.x + (bounds.w - w) / 2, bounds.y + bounds.h * 0.24, w, 60))
+        rect = cocoa_rect(Rect(bounds.x + (bounds.w - w) / 2, bounds.y + bounds.h * down, w, 60))
         self.bar, glass = self._glass(rect, NSStatusWindowLevel)
         self.bar_done = done
         self.bar.on_cancel = lambda: self.close_bar(None)
@@ -327,7 +329,12 @@ class Panels(NSObject):
         self.bar.makeFirstResponder_(self.field)
 
     def submitBar_(self, _sender):
-        self.close_bar(str(self.field.stringValue()).strip() or None)
+        self.close_bar(self.typed() or None)
+
+    @objc.python_method
+    def typed(self) -> str:
+        """What is in the prompt bar so far."""
+        return str(self.field.stringValue()).strip() if self.bar is not None else ""
 
     @objc.python_method
     def close_bar(self, text) -> None:

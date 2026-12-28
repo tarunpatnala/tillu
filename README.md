@@ -62,7 +62,11 @@ screen goes round a loop: take a screenshot, pick one action, check that it is s
 | Hold **Control+Space** and speak | The same without the name, for noisy rooms |
 | Tap **Control+Space** | Opens a box to type in |
 | Say **"Tillu"** while it works | It stops and listens. Say what to change and it carries on from there |
+| When it asks you something, just answer | It says its question aloud and listens, without its name. You can also type |
 | **Escape**, or grab the mouse | Stops it. "Tillu, continue" resumes |
+
+Tillu works in silence and talks only when it needs you: something is missing ("Set a timer": "For how long?"), several
+things fit ("I see 3 called Reply. Which one?"), it may have misheard you, or it is stuck. "Never mind" ends it.
 
 Name the app when it is not the one in front ("… in Obsidian"), and the site when you search ("search YouTube for …").
 
@@ -73,7 +77,7 @@ Name the app when it is not the one in front ("… in Obsidian"), and the site w
 - **It never types in password fields** and never acts in password managers.
 - **These checks are code, not instructions to the model,** so text on a web page cannot talk its way past them.
 - **Nothing leaves your Mac.** Tillu refuses any model that is not running on it. Audio and screenshots are never saved.
-- **The orange microphone dot stays on,** because it is listening for its name. Turn that off in Tillu's menu and it
+- **The orange microphone dot of macOS stays on,** because it is listening for its name. Turn that off in Tillu's menu and it
   listens only while you hold the key.
 
 ## Models

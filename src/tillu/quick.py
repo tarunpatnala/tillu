@@ -108,7 +108,7 @@ _NOT_ONLY_TYPING = re.compile("|".join([
     r"\b(?:and|then) (?:press|hit|click|tap|send|save|submit|open|close|search|select|scroll|go to|delete|post|play|type"
     r"|write|change|move|make|put)\b.{0,60}$",  # only near the end, because a long text may have these words too
 ]), re.S)
-STOP = {"stop", "cancel", "never mind", "nevermind", "stop it"}
+STOP = {"stop", "cancel", "never mind", "nevermind", "stop it", "forget it", "leave it", "nothing", "don't bother"}
 CONTINUE = {"continue", "keep going", "carry on", "go on", "resume"}
 
 
@@ -120,6 +120,12 @@ def normalise(text: str) -> str:
 def is_guide(text: str) -> bool:
     """A question about the screen is answered by pointing, never by acting."""
     return bool(_GUIDE.match(normalise(text)))
+
+
+def is_question(text: str) -> bool:
+    """Is it something to answer, and not to do?"""
+    return bool(re.match(r"(?:what|who|when|where|which|why|how|is|are|was|were|do|does|did|has|have|tell me|read)\b",
+                         normalise(text)))
 
 
 def asks_the_way(text: str) -> bool:

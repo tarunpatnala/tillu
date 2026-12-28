@@ -14,7 +14,14 @@ whisper_model = "small.en"
 language = "en"          # "te" or "hi" adds short commands in Telugu or Hindi, see below
 words = []               # names you say often, such as ["Doomsday", "Priya Sharma"]
 quieter = true           # turn the Mac's sound down to a quarter while it listens to a request
-speak = false            # read answers aloud
+ask_aloud = true         # say questions aloud, and hear your answer without its name
+speak = false            # read answers aloud as well
+voice = ""               # a name from `say -v '?'`, or empty for the voice macOS uses
+note_app = ""            # which app you prefer for notes, such as "Obsidian". Empty: it asks once and fills it in
+message_app = ""         # the same for messages, mail, music and calls
+mail_app = ""
+music_app = ""
+call_app = ""
 keep_logs = 14           # days to keep the logs of your requests. 0 keeps them all
 max_edge = 1280          # longest side of the screenshot. 1024 is faster, 1600 reads small text better
 max_steps = 25
@@ -26,6 +33,11 @@ blocked_apps = ["Passwords", "Keychain Access", "1Password", "Bitwarden", "KeePa
 - **`words`**: people, films, places or notes that come out as ordinary words. Tillu listens for them, and writes the name
   where it heard something that sounds almost the same: "doom's tray" becomes "Doomsday". A name of less than 8 letters
   has to sound the same, because short ones are too close to other words. Leave ordinary words out of this list.
+- **`ask_aloud`**: only questions are spoken, never thoughts, steps or results. After a question it listens for 8 seconds.
+  With `listen = false` the microphone stays closed, so you answer with the talk key or type. It is in Tillu's menu too.
+- **`note_app`** and the others: "take a note" can mean Notes or Obsidian. Tillu asks the first time and remembers. Name an
+  app to use another one for once: "take a note in Notes".
+- **`voice`**: macOS has better ones to download in System Settings > Accessibility > Read & Speak > System Voice.
 - **`ask_in_apps`**: every action in these waits for your approval. Take "System Settings" out if that gets tiresome.
 - **`blocked_apps`**: Tillu never acts in these.
 - **`max_edge`**: most of the time that the model needs goes into the screenshot. With `1024` it has about a fifth less to

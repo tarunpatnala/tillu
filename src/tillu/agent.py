@@ -7,10 +7,11 @@ import json
 import re
 import threading
 import time
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import apps, longtext, making, prompt, quick, safety, sight, sums, switches, video, web
+from . import apps, longtext, making, prompt, questions, quick, safety, sight, sums, switches, video, web
 from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse, pick_schema
 from .config import Config
 from .driver import UI, Driver, Element, Frame, NoControl, Rect
@@ -21,6 +22,13 @@ ONE_LINE = 90  # points: a field no higher than this is a title or a value, even
 ADDING = re.compile(r"\b(add|append|insert|continue|extend|at the end|after|before)\b", re.I)
 RETURN_KEEPS_IT = {"obsidian", "finder"}  # a new name counts in these only once Return is pressed
 NO_WORK = re.compile(r"uninstall|installer|updater|helper|^tillu$", re.I)  # apps in which nothing is ever to be done
+MOST_QUESTIONS = 5  # in one task. More would be a conversation and no help
+# "I can't find the button": the model gives up, though a word from the user may be all it needs.
+GIVES_UP = re.compile(r"\b(?:can(?:no|')t|could ?n[o']t|could not|unable to|not (?:found|visible|available|possible)|no such"
+                      r"|(?:does|do|did)(?: not|n't) (?:exist|appear|show|contain|have))\b", re.I)
+# Words that say which of several is meant.
+WHICH = re.compile(r"\b(?:first|second|third|fourth|last|next|previous|top|bottom|left|right|upper|lower|under|below|above"
+                   r"|beside|next to|near|for|from|of|by|\d+)\b", re.I)
 AIMED = {"click", "double_click", "right_click", "drag", "type"}  # these do harm in the wrong place
 
 
@@ -31,6 +39,10 @@ class Result:
     steps: list[str] = field(default_factory=list)
     stopped: bool = False
     refused: bool = False  # macOS does not let Tillu click or type
+
+
+class Unanswered(Exception):
+    """Tillu asked and got no answer."""
 
 
 def snap(action: Action, frame: Frame) -> tuple[float, float, str]:
@@ -90,6 +102,10 @@ def _name(e: Element) -> str:
     return e.label or " ".join(e.value.split())[:60]
 
 
+def _low(name: str) -> str:
+    return name.lower().strip(" .\"'“”")
+
+
 def _under(x: float, y: float, elements: list[Element], name: str = "") -> Element | None:
     """The control at this point: the one of that name, or else the smallest."""
     there = [e for e in elements if e.rect.contains(x, y)]
@@ -103,8 +119,11 @@ def _bare(text: str) -> str:
 
 class Agent:
     def __init__(self, driver: Driver, llm: Ollama, ui: UI, cfg: Config, log_dir: Path | None = None,
-                 settle: float = 1.5):
+                 settle: float = 1.5, remember: Callable[[str, str], None] = lambda _setting, _app: None):
+        """`remember` keeps which app the user prefers for a job, as `config.save` does."""
         self.driver, self.llm, self.ui, self.cfg, self.log_dir, self.settle = driver, llm, ui, cfg, log_dir, settle
+        self.remember = remember
+        self._questions = 0  # asked in this task
         self._cancel = threading.Event()
         self.stop_reason = ""
         self.request = ""  # everything the user said about this task
@@ -130,13 +149,27 @@ class Agent:
         if self._cancel.is_set():
             raise Cancelled
 
-    def run(self, request: str, guide: bool | None = None) -> Result:
+    def _ask(self, question: str) -> str:
+        """The user's answer, "" when there is none. The answer counts as the user's own words, the question does not."""
+        self._questions += 1
+        answer = (self.ui.ask(question) or "").strip()
+        self._check()
+        self._write(asked=question, answer=answer)
+        if quick.normalise(answer) in quick.STOP:
+            raise Cancelled
+        if answer:
+            self.request += f"\n{answer}"
+        return answer
+
+    def run(self, request: str, guide: bool | None = None, sure: bool = True) -> Result:
+        """`sure` is False when the request may have been misheard."""
         self._cancel.clear()
         self.stop_reason = ""
         amending, self._amend_until = time.monotonic() < self._amend_until, 0.0
         self.request = request
         self._typed = None
         self._pressed = set()
+        self._questions = 0
         self._home = self._home if amending or quick.normalise(request) in quick.CONTINUE else ""
         self._open_log(request)
         steps: list[str] = []
@@ -144,11 +177,13 @@ class Agent:
             if quick.normalise(request) in quick.CONTINUE and self.last:
                 request, steps, self.request = self.last
                 amending = False
+            elif not sure:
+                request = self.request = self._heard_right(request)
             if guide is None:
                 guide = quick.is_guide(request) and quick.match(request) is None and (
                     quick.asks_the_way(request) or not self._elsewhere(request))
             asked = request
-            if not guide:
+            if request and not guide:
                 request = self._fill_in(request)
             action = quick.match(request)
             if not request:
@@ -172,12 +207,16 @@ class Agent:
                     request = asked = self._merge(before, request)
                 self.last = (request, steps, self.request)
                 new = None if steps else making.new(request, self.driver.apps(), self.driver.front()[0])
+                if new and new.what == "note" and not apps.meant(request, self.driver.apps()):
+                    new = replace(new, app=self._preferred(request) or new.app)
                 result = self._make(new, steps) if new else None
                 if result is None:
                     # The words to write may name an app too, and that is not the one to go to.
                     result = self._go_to_app(asked, steps) or self._act(new and new.rest or request, steps)
         except Cancelled:
             result = Result(False, self.stop_reason or "Stopped.", steps, stopped=True)
+        except Unanswered:
+            result = Result(False, "Waiting for your answer. Ask me again when you're ready.", steps)
         except (ModelError, OSError) as e:
             result = Result(False, str(e), steps, refused=isinstance(e, NoControl))
         finally:
@@ -205,22 +244,58 @@ class Agent:
         return 1 if apps.meant(text, have) or apps.made_in(text, have) else 0
 
     def _fill_in(self, request: str) -> str:
-        """Ask for the words when a request says to write something and not what. "" when there is no answer.
+        """Ask for what a request leaves out, one thing after the other. "" when there is no answer.
 
-        Without them the model writes down the request itself: "take a note".
+        Without this the model makes it up, or writes down the request itself: "take a note".
         """
-        what = quick.unsaid(request)
-        if what is None:
-            return request
-        answer = self.ui.ask(f"What should the {what} say?")
-        self._check()
-        if not answer:
+        have, chatting = self.driver.apps(), safety.is_chat(*self.driver.front())
+        for _ in range(3):
+            said = quick.normalise(request)
+            if gap := questions.missing(said, chatting):
+                question, whole = gap
+            elif what := quick.unsaid(request):
+                question, whole = f"What should the {what} say?", said.replace("{", "(").replace("}", ")") + ": {}"
+            elif making.has_no_time(request, have):
+                question, whole = "When is it?", request.rstrip(" .!").replace("{", "(").replace("}", ")") + " {}"
+            else:
+                break
+            answer = self._ask(question)
+            if not answer:
+                return ""
+            request = self.request = whole.replace("{}", answer)  # all of it is the user's own words
+            self._write(filled=request)
+        return request
+
+    def _heard_right(self, request: str) -> str:
+        """Two speech models wrote down different things and neither is a command it knows. "" when there is no answer."""
+        answer = self._ask(f"Did you say: {request}?")
+        if not answer or questions.yes(answer):
+            return answer and request
+        other = questions.no(answer)
+        if other is None:
+            return answer  # said again, which is what most people do
+        return other or self._ask("What should I do then?")
+
+    def _preferred(self, request: str) -> str:
+        """The app for a job that several can do. It asks once and remembers. "" when this is no such job."""
+        found = questions.job(request, self.driver.apps())
+        if found is None:
             return ""
-        if quick.normalise(answer) in quick.STOP:
-            raise Cancelled
-        self.request = f"{quick.normalise(request)}: {answer}"  # both are the user's own words
-        self._write(filled=self.request)
-        return self.request
+        job, there = found
+        if len(there) == 1 or self.driver.front()[0] in there:
+            return self.driver.front()[0] if self.driver.front()[0] in there else there[0]
+        if (usual := getattr(self.cfg, job.setting)) in there:
+            return usual
+        for question in (f"In {questions.listed(there)}?", f"Please say {questions.listed(there)}."):
+            answer = self._ask(question)
+            if not answer:
+                break
+            if app := questions.chosen(answer, there):
+                setattr(self.cfg, job.setting, app)
+                self.remember(job.setting, app)
+                self.ui.status(f"I'll use {app} for that from now on.")
+                return app
+        raise Unanswered
 
     def _merge(self, before: str, change: str) -> str:
         """Turn a request and a change to it into one plain request, which small models follow more reliably."""
@@ -418,7 +493,7 @@ class Agent:
             return None
         self._home = apps.meant(request, have) or apps.made_in(request, have) or ""
         if not self._home and not apps.about_screen(request):
-            self._home = self._pick_app(request, have, title)
+            self._home = self._preferred(request) or self._pick_app(request, have, title)
         if not self._home or self.driver.in_front(self._home):
             return None
         done = self._open_home()
@@ -461,7 +536,7 @@ class Agent:
             done = self._perform(action, frame)
         except LookupError as e:
             if action.kind == "open_app" and not self._shows(action.text, frame):
-                return Result(False, f"I can't find an app called “{action.text}” on this Mac.")
+                return self._other_app(request, action.text)
             if action.kind in {"open_app", "quit_app"}:  # not an app, so let the model look at the screen
                 steps: list[str] = []
                 self.last = (request, steps, self.request)
@@ -469,11 +544,25 @@ class Agent:
             return Result(False, str(e))
         return Result(not done.startswith("Not done"), done, [done])
 
+    def _other_app(self, request: str, name: str) -> Result:
+        """No app of this name is there. Perhaps it was misheard, or it has another name."""
+        gone = f"I can't find an app called {name}."
+        answer = self._ask(f"{gone} Which app do you mean?")
+        meant = apps.names_in(answer, self.driver.apps()) if answer else []
+        if not answer or questions.no(answer) == "":
+            return Result(False, gone)
+        if not meant:  # "the icon on the left"
+            steps: list[str] = []
+            self.last = (request, steps, self.request)
+            return self._act(f"{request}\nThe user adds: {answer}", steps)
+        done = self._perform(Action("open_app", text=meant[0]), self.driver.frame())
+        return Result(not done.startswith("Not done"), done, [done])
+
     @staticmethod
     def _shows(name: str, frame: Frame) -> bool:
-        """Is there something of this name to open on the screen? Yes when the app does not tell."""
+        """Is there something of this name to open on the screen?"""
         words = name.lower().split()
-        return not frame.elements or any(all(w in _name(e).lower() for w in words) for e in frame.elements)
+        return any(all(w in _name(e).lower() for w in words) for e in frame.elements)
 
     def _system(self, a: Action) -> Result:
         """Volume, music, lock and the like. They touch no app, so there is no screen to look at and nothing to approve."""
@@ -530,8 +619,15 @@ class Agent:
         known: dict[str, Element] = {}  # switches, as they were seen last
         notes: list[str] = []
         led, returned = False, 0
+        picked: set[str] = set()  # names that several controls had, and the user said which
         task, texts = longtext.take_out(task, self.request)
-        for _ in range(self.cfg.max_steps):
+        left = self.cfg.max_steps
+        while True:
+            if not left:
+                if not self._may_ask() or not questions.yes(self._ask("This takes longer than I thought. Shall I go on?")):
+                    return Result(False, f"Stopped after {len(steps)} steps. Say “continue” to go on.", steps)
+                left = self.cfg.max_steps
+            left -= 1
             self._check()
             self.ui.status("Thinking…")
             if self._left_home(led):
@@ -564,6 +660,9 @@ class Agent:
                     checked = True
                     notes = [f"{' '.join(shows)} If the task asks for the other state, change it before you use done."]
                     continue
+                if self._may_ask() and GIVES_UP.search(action.text) and not quick.is_question(task):
+                    task, notes = self._advised(task, f"{action.text.rstrip()} What should I do?", steps)
+                    continue
                 self.last = None
                 want = video.wanted(self.request)
                 if want and self._player().lacks(want) and (watched := self._watch(want, steps)):
@@ -574,11 +673,7 @@ class Agent:
                 continue
             led = False
             if action.kind == "ask":
-                answer = self.ui.ask(action.text)
-                self._check()
-                if not answer:
-                    return Result(False, "Waiting for your answer. Ask me again when you're ready.", steps)
-                steps.append(f"Asked: {action.text} The user answered: {answer}")
+                task, notes = self._advised(task, action.text, steps)
                 continue
             if already := self._typed_already(action, frame) or self._would_undo(action, frame):
                 state, why = already
@@ -600,7 +695,14 @@ class Agent:
             last_key = key
             if repeats >= 2:
                 tried = action.describe(brief=True)
-                return Result(False, f"I'm stuck: “{tried}” changes nothing. What should I try?", steps)
+                if not self._may_ask():
+                    return Result(False, f"I'm stuck: “{tried}” changes nothing.", steps)
+                task, notes = self._advised(task, f"I'm stuck. “{tried}” changes nothing. What should I do?", steps)
+                last_key, repeats = None, 0
+                continue
+            if action.kind.endswith("click") and (alike := self._alike(action, frame)) and _low(action.target) not in picked:
+                picked.add(_low(action.target))
+                self._point_out(action, alike, frame)
             try:
                 outcome = self._perform(action, frame)
             except LookupError as e:
@@ -629,7 +731,43 @@ class Agent:
                 if state := switches.settled(task, lambda: self.driver.controls(quick=True), known):
                     self.last = None
                     return Result(True, state, steps)
-        return Result(False, f"Stopped after {self.cfg.max_steps} steps. Say “continue” to go on.", steps)
+
+    def _may_ask(self) -> bool:
+        return self._questions < MOST_QUESTIONS
+
+    def _advised(self, task: str, question: str, steps: list[str]) -> tuple[str, list[str]]:
+        """Ask in the middle of a task. The answer becomes a part of the task, which small models follow best."""
+        answer = self._ask(question)
+        if not answer:
+            raise Unanswered
+        steps.append(f"Asked: {question} The user answered: {answer}")
+        return f"{task}\nThe user adds: {answer}", [f"The user just said: “{answer}”. Do that next."]
+
+    def _alike(self, a: Action, frame: Frame) -> list[Element]:
+        """All controls of the name that this click is for, when the request names it and does not say which one."""
+        want = _low(a.target)
+        said = " ".join(self.request.lower().split())
+        if len(want) < 3 or want not in said or WHICH.search(said.replace(want, " ")):
+            return []
+        found: list[Element] = []
+        for e in sorted(frame.elements, key=lambda e: e.rect.w * e.rect.h):
+            if _low(_name(e)) == want and "text" not in e.role and not any(e.rect.contains(*f.rect.center) for f in found):
+                found.append(e)  # a link and the button in it are one thing
+        found.sort(key=lambda e: (round(e.rect.y / 20), e.rect.x))  # as one reads them
+        return found if 1 < len(found) <= 6 and self._may_ask() else []
+
+    def _point_out(self, a: Action, alike: list[Element], frame: Frame) -> None:
+        """Number the controls on the screen, ask which one is meant, and aim there."""
+        name = _name(alike[0])
+        self.ui.marks([(*e.rect.center, name) for e in alike], "")
+        for question in (f"I see {len(alike)} called {name}. Which one? I numbered them.", "Please say its number."):
+            answer = self._ask(question)
+            if not answer:
+                break
+            if n := questions.number(answer, len(alike)):
+                a.x, a.y = frame.to_grid(*alike[n - 1].rect.center)
+                return
+        raise Unanswered
 
     # --- one action ---
 

@@ -61,11 +61,19 @@ def test_never_types_into_a_password_field(button):
     assert [c[0] for c in d.calls] == ["click"]
 
 
-def test_gives_up_when_the_same_action_changes_nothing():
-    d = FakeDriver()
+def test_asks_when_the_same_action_changes_nothing():
+    d, ui = FakeDriver(), FakeUI(answer="use the menu")
     d.changes = False
-    r, *_ = run("push the button on this screen", [click()] * 5, driver=d)
-    assert not r.ok and "stuck" in r.text and len(d.calls) == 2
+    r, _, _, m, _ = run("push the button on this screen", [click()] * 3 + [done()], driver=d, ui=ui)
+    assert r.ok and len(d.calls) == 2 and ui.questions == ["I'm stuck. “Click OK” changes nothing. What should I do?"]
+    assert "The user adds: use the menu" in m.prompts[3] and "Do that next." in m.prompts[3]
+
+
+def test_gives_up_after_a_few_questions():
+    d, ui = FakeDriver(), FakeUI(answer="try again")
+    d.changes = False
+    r, *_ = run("push the button on this screen", [click()] * 30, driver=d, ui=ui)
+    assert not r.ok and "stuck" in r.text and len(ui.questions) == 5
 
 
 def test_repeating_an_action_that_works_is_fine():
@@ -157,8 +165,10 @@ def test_quick_commands_skip_the_model():
 
 
 def test_open_something_that_is_not_an_app_falls_back_to_the_screen():
-    r, d, _, m, _ = run("open nothing", [done("There is no such app.")])
-    assert r.ok and len(m.prompts) == 1
+    r, d, ui, m, _ = run("open nothing", [done("There is no such app."), done()])
+    assert r.ok and ui.questions == ["I can't find an app called nothing. Which app do you mean?",
+                                     "There is no such app. What should I do?"]
+    assert "The user adds: the blue one" in m.prompts[0]
 
 
 def test_ask_feeds_the_answer_back():
@@ -260,7 +270,7 @@ def test_a_new_name_in_obsidian_is_kept_with_return():
 
 
 def test_replacing_never_takes_a_whole_passage():
-    r, d, _, model, _ = run("change the title to Today", [typing("Today"), done("I could not.")],
+    r, d, _, model, _ = run("change the title to Today", [typing("Today"), done("It has another title.")],
                             driver=field(NOTE, "word " * 100))
     assert [c[0] for c in d.calls] == ["click", "click"] and "whole passage" in model.prompts[1]
 
@@ -299,7 +309,7 @@ def test_a_message_in_a_web_chat_waits_for_your_ok(button, label, asks):
     """The model calls the field "Search", and macOS knows better."""
     d, ui = FakeDriver("Safari", [button(label, 550, 285, 200, 30, role="text area")]), FakeUI(yes=False)
     reply = {"thought": "t", "action": "type", "target": "Search", "x": 500, "y": 500, "text": "on my way", "enter": True}
-    r, *_ = run("tell them on my way", [reply, done()], driver=d, ui=ui)
+    r, *_ = run("write on my way there", [reply, done()], driver=d, ui=ui)
     assert bool(ui.questions) is asks and ([] == d.calls) is asks
 
 

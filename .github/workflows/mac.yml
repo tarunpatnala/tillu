@@ -77,6 +77,10 @@ jobs:
         if: always()
         timeout-minutes: 6
         run: uv run --no-dev python evals/mac_new.py out 2>&1 | tee out/new.txt | cut -c1-600; exit ${PIPESTATUS[0]}
+      - name: Ask aloud and hear the answer
+        if: always()
+        timeout-minutes: 8
+        run: uv run --no-dev python evals/mac_talk.py out 2>&1 | tee out/talk.txt | cut -c1-600; exit ${PIPESTATUS[0]}
       - name: New requests with the real model, from another app
         if: always()
         timeout-minutes: 35

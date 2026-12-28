@@ -75,7 +75,7 @@ class Desk(Mac):
 
 def make(request, *replies, driver=None):
     d, m = driver or Desk(), FakeModel(*replies)
-    return Agent(d, m, FakeUI(), Config(), settle=0.05).run(request), d, m
+    return Agent(d, m, FakeUI(), Config(note_app="Notes"), settle=0.05).run(request), d, m
 
 
 def test_a_sticky_note_is_made_and_written_without_the_model():

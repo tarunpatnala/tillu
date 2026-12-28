@@ -48,9 +48,9 @@ def save(frame: Frame, name: str):
     return f"{frame.app!r}, window {frame.window!r}, {len(frame.elements)} controls"
 
 
-print("missing permissions:", permissions.missing() or "none", flush=True)
 cfg = Config()
 d = MacDriver(cfg)
+print("missing permissions:", permissions.missing(d.works) or "none", flush=True)
 note = Path("/tmp/tillu-check.txt")
 note.write_text("")
 
