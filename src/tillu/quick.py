@@ -51,6 +51,9 @@ _SYSTEM = [(what, shown, re.compile(said)) for what, shown, said in (
     ("dark off", "Turn off dark mode", r"(?:turn|switch) (?:off dark mode|dark mode off|on light mode)|disable dark mode"
      r"|(?:enable|use|switch to|go to) light mode"),
 )]
+# Some of these words are apps as well, so they need to be called a folder.
+_FOLDER = re.compile(r"(?:open|show|show me|go to) (?:the |my )?(?:(?P<alone>downloads|documents|desktop)"
+                     r"|(?P<name>downloads|documents|desktop|pictures|movies|music|applications|home) folder)")
 _NOT_APPS = re.compile(r"\b(and|then|tabs?|windows?|files?|folders?|menu|link|page|this|that|it|all|everything|document"
                        r"|note|popup|pop-up|dialog|sidebar)\b")
 _POLITE = re.compile(r"^(?:(?:ok|okay|hey|please|can you|could you)[ ,]+)+|[ ,]+please$")
@@ -159,6 +162,9 @@ def match(text: str) -> Action | None:
         return Action("press", keys=tuple(parse_combo(_COMBOS[t])))
     if a := _system(t):
         return a
+    if m := _FOLDER.fullmatch(t):
+        name = (m["alone"] or m["name"]).title()
+        return Action("system", text=f"folder {'' if name == 'Home' else name}".strip(), shown=f"Open {name}")
     if m := re.fullmatch(r"scroll (up|down|left|right)", t):
         return Action("scroll", x=500, y=500, direction=m[1])
     if m := _ADDRESS.fullmatch(t):

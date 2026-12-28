@@ -16,6 +16,30 @@ A cloud Mac (macOS 15.8, M2 Pro) ran the installer, built the app and used it wi
 
 A step that needed the model took about 40 seconds on that Mac. `tillu doctor` measures yours.
 
+## With another app in front
+
+You rarely start in the right app, so these started with a large window of another app in front, on cloud Macs with
+macOS 27.0 and 26.7. The first ones need no model:
+
+| Request | Result |
+|---|---|
+| "Open sticky notes" | Stickies opens, in 3 to 4 seconds |
+| "Create a new sticky note saying call the plumber", and the same for a note, an event and a folder | Made, in 4 to 7 seconds each |
+| "Remind me to call mom tomorrow at 6 pm" (macOS 26.7) | Made, and it reads the time back: "It goes off tomorrow at 6:00 PM" |
+| "Open Figma", which is not installed | It says so and clicks nothing |
+| A click that would land in the app behind | Refused |
+
+With the 4B model on macOS 27.0, on requests it was not built around:
+
+| Request | Steps |
+|---|---|
+| "Create a new sticky note saying call the plumber", before that worked without the model | 4 |
+| "Open TextEdit and write hello from Tillu" | 2 |
+| "Open System Settings and go to Appearance" | 2 |
+
+macOS 27.3 was not available to test on. Its page for the permission has a new name, and Tillu checks by itself whether its
+clicks arrive.
+
 ## Tasks with the 4B model
 
 A browser window stood in for the desktop, with small copies of a settings app, a mail app, a file list, a notes app and a

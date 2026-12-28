@@ -3,7 +3,8 @@
     uv run python evals/mac_new.py OUT_FOLDER [TASK ...]
 
 Each starts with a large window of another app in front, as in daily use. Without a task it checks clicks, windows and
-staying in the app, and needs no model. With tasks the screen model does them.
+staying in the app, and needs no model. The task "made" makes new notes and the like, also without it. The others are done
+by the screen model.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ faulthandler.dump_traceback_later(2700, exit=True)
 out, names = Path(sys.argv[1]), sys.argv[2:]
 out.mkdir(parents=True, exist_ok=True)
 failed = []
+WELCOME = {"continue", "get started", "not now", "don’t allow", "don't allow", "ok", "later", "skip", "cancel"}
 PAGE = """<title>Claude</title><body style="font:22px sans-serif;margin:60px"><h1>New chat</h1><p id=t></p>
 <button style="font-size:22px">Send</button> <button style="font-size:22px">New note</button>
 <textarea style="font-size:22px;width:80%;height:200px" placeholder="Reply to Claude"></textarea><script>
@@ -191,6 +193,43 @@ TASKS = {
 }
 
 
+# request: the app that it is made in, and what must be seen there
+MADE = {
+    "Create a new sticky note saying call the plumber": in_app("Stickies", "call the plumber"),
+    "Create a new note called Shopping saying milk and eggs": in_app("Notes", "shopping"),
+    "Remind me to buy bread": in_app("Reminders", "buy bread"),
+    "Remind me to call mom tomorrow at 6 pm": lambda r: "goes off tomorrow at 6:00" in r.text.replace("\u202f", " "),
+    "Add an event tomorrow at 3 pm called Dentist": in_app("Calendar", "dentist"),
+    "Create a new folder called Work on the desktop": TASKS["folder"][1],
+    "What is 25 times 48": lambda r: r.text == "25 × 48 = 1,200",
+}
+
+
+def made():
+    for app in ("Notes", "Reminders", "Calendar"):  # the first time, these say hello and ask things
+        driver.open_app(app)
+        for n in range(4):
+            time.sleep(2)
+            here = driver.controls()
+            next_ = next((e for e in here if e.role == "button" and e.label.lower() in WELCOME), None)
+            if next_ is None and n:
+                break
+            if next_:
+                driver.click(*next_.rect.center)
+        picture(f"first-{app}", Image.open(io.BytesIO(driver.frame().image)))
+    for n, (request, passed) in enumerate(MADE.items()):
+        front_page()
+
+        @check(request)
+        def _(request=request, passed=passed, n=n):
+            t = time.monotonic()
+            r = agent.run(request)
+            took = time.monotonic() - t
+            time.sleep(1.5)
+            picture(f"made-{n}", Image.open(io.BytesIO(driver.frame().image)))
+            return r.ok and bool(passed(r)), f"{r.text} {took:.1f} s, {driver.front()[0]} in front, {r.steps}"
+
+
 def do(name):
     request, passed = TASKS[name]
     front_page()
@@ -215,7 +254,9 @@ def do(name):
 
 
 for each in names or [None]:
-    if each:
+    if each == "made":
+        made()
+    elif each:
         do(each)
     else:
         basics()

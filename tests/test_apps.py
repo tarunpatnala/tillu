@@ -73,9 +73,9 @@ def test_open_sticky_notes_needs_no_model():
 
 
 @pytest.mark.parametrize("request_, app", [
-    ("Open sticky notes and write call the plumber", "Stickies"), ("Create a sticky note saying buy milk", "Stickies"),
-    ("Open Notes and create a new note called Shopping", "Notes"), ("Go to Notes, create a new note", "Notes"),
-    ("In Notes create a new note", "Notes"), ("Remind me to buy milk", "Reminders"),
+    ("Open sticky notes and make the first one blue", "Stickies"), ("Change my sticky note to blue", "Stickies"),
+    ("Open Notes and find the one about the car", "Notes"), ("Go to Notes, delete the last one", "Notes"),
+    ("In Notes open the shopping list", "Notes"), ("Tick off milk in my reminders", "Reminders"),
     ("What's on my calendar today", "Calendar"), ("Show me my calendar", "Calendar"),
     ("Set a timer for ten minutes", "Clock"), ("Change the title to Today in Obsidian", "Obsidian")])
 def test_it_goes_to_the_app_before_the_model_sees_the_screen(request_, app):
@@ -124,7 +124,7 @@ def test_it_comes_back_when_another_app_gets_in_front_while_the_model_thinks():
         return think(*a, **k)
 
     m.chat = chat
-    r = Agent(d, m, FakeUI(), Config(), settle=0.05).run("Create a sticky note saying buy milk")
+    r = Agent(d, m, FakeUI(), Config(), settle=0.05).run("Make my sticky note blue")
     assert r.ok and [c[0] for c in d.calls] == ["open_app", "click", "open_app", "click"] and d.app == "Stickies"
     assert "App in front: Stickies" in m.prompts[2]
 
@@ -143,7 +143,7 @@ def test_a_link_may_lead_to_another_app():
 
 
 def test_an_app_that_never_comes_to_the_front_ends_the_task():
-    r, d, m = run("Create a sticky note saying buy milk", click(), DONE, driver=Mac(slow=99))
+    r, d, m = run("Make my sticky note blue", click(), DONE, driver=Mac(slow=99))
     assert not r.ok and "Stickies does not come to the front" in r.text and not m.prompts
     assert not any(c[0] == "click" for c in d.calls)
 
@@ -155,7 +155,7 @@ def test_an_app_that_does_not_open_is_said():
         raise LookupError("macOS could not open Stickies")
 
     d.open_app = refuse
-    r, *_ = run("Create a sticky note saying buy milk", DONE, driver=d)
+    r, *_ = run("Make my sticky note blue", DONE, driver=d)
     assert not r.ok and r.text == "Not done: macOS could not open Stickies."
 
 

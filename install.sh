@@ -32,7 +32,7 @@ say "Python packages"
 uv sync --no-dev --managed-python
 
 if ! curl -fsS --noproxy '*' -m 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then
-  say "Starting Ollama"
+  say "Starting Ollama. If macOS asks whether you want to open it, choose Open"
   open -a Ollama || (nohup ollama serve >/dev/null 2>&1 &)
   for _ in $(seq 30); do
     curl -fsS --noproxy '*' -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break

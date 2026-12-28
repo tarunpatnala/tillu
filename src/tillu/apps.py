@@ -73,8 +73,16 @@ def _spoken(apps: dict[str, Path], ordinary: bool = False) -> dict[str, str]:
     return dict(sorted(names.items(), key=lambda n: -len(n[0])))
 
 
+def names_of(app: str, apps: dict[str, Path]) -> list[str]:
+    """What this app may be called, longest first."""
+    return [said for said, name in _spoken(apps, ordinary=True).items() if name == app]
+
+
 _VERB = (r"(?:create|make|write|take|add|type|search|find|look|play|send|show|turn|click|press|start|set|open|go|read|check"
          r"|put|paste|draw|calculate|tell|delete|change|rename)\b")
+
+
+NAMING = r" +(?:called|named|titled|saying|that says)\b"  # "in Obsidian called Ideas"
 
 
 def meant(request: str, apps: dict[str, Path]) -> str | None:
@@ -92,7 +100,7 @@ def meant(request: str, apps: dict[str, Path]) -> str | None:
     found = None
     for low, name in _spoken(apps).items():
         m = re.search(rf"\b(?:in|on|using|inside) (?:the |my )?{re.escape(low)}(?: app)?"
-                      r"(?= *(?:$|[,.;!?]|\band\b|\bthen\b))", request, re.I)
+                      rf"(?= *(?:$|[,.;!?]|\band\b|\bthen\b)|{NAMING})", request, re.I)
         if m and (found is None or len(low) > len(found[0])):
             found = low, name
     return found[1] if found else None

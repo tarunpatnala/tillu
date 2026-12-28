@@ -27,6 +27,9 @@ jobs:
           sw_vers | tee out/system.txt; sysctl -n machdep.cpu.brand_string hw.memsize | tee -a out/system.txt
           # Keep the microphone prompt away until the end, because it would take the keyboard focus.
           mkdir -p ~/.config/tillu && echo "listen = false" > ~/.config/tillu/config.toml
+          command -v uv || brew install uv
+          # Skip the question whether to open an app from the internet, because nobody is there to answer it.
+          brew install --cask ollama-app && sudo xattr -dr com.apple.quarantine /Applications/Ollama.app
           yes | bash install.sh --model hf.co/mradermacher/Holo-3.1-4B-GGUF:Q4_K_M > out/install.txt 2>&1 || test ${PIPESTATUS[1]} = 0
           tail -30 out/install.txt
       - name: Unit tests

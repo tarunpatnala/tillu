@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import subprocess
 import time
+from pathlib import Path
 
 from .events import Input
 
@@ -24,6 +25,11 @@ def run(what: str, keys: Input) -> str:
         return _dark_mode(rest == "on")
     if name in ("mute", "unmute"):
         return _mute(name == "mute")
+    if name == "folder":
+        place = Path("/Applications") if rest == "Applications" else Path.home() / rest
+        subprocess.run(["/usr/bin/open", str(place)], check=True, timeout=15)
+        time.sleep(1)
+        return f"Opened {rest or 'your home folder'}."
     if name == "lock":
         keys.press(["ctrl", "cmd", "q"])
         return "Locked the screen."

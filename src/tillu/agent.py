@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import apps, longtext, prompt, quick, safety, sight, switches, video, web
+from . import apps, longtext, making, prompt, quick, safety, sight, sums, switches, video, web
 from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse, pick_schema
 from .config import Config
 from .driver import UI, Driver, Element, Frame, NoControl, Rect
@@ -145,13 +145,16 @@ class Agent:
                 request, steps, self.request = self.last
                 amending = False
             if guide is None:
-                guide = quick.is_guide(request) and (quick.asks_the_way(request) or not self._elsewhere(request))
+                guide = quick.is_guide(request) and quick.match(request) is None and (
+                    quick.asks_the_way(request) or not self._elsewhere(request))
             asked = request
             if not guide:
                 request = self._fill_in(request)
             action = quick.match(request)
             if not request:
                 result = Result(False, "Waiting for your answer. Ask me again when you're ready.", steps)
+            elif total := sums.answer(quick.normalise(request)):
+                result = Result(True, total)
             elif guide:
                 result = self._guide(request)
             elif (want := video.asked(quick.normalise(request))) and (watched := self._watch(want, steps)):
@@ -168,8 +171,11 @@ class Agent:
                     self.request = f"{said}\n{request}"  # safety checks use the user's words, not the model's
                     request = asked = self._merge(before, request)
                 self.last = (request, steps, self.request)
-                # The words to write may name an app too, and that is not the one to go to.
-                result = self._go_to_app(asked, steps) or self._act(request, steps)
+                new = None if steps else making.new(request, self.driver.apps(), self.driver.front()[0])
+                result = self._make(new, steps) if new else None
+                if result is None:
+                    # The words to write may name an app too, and that is not the one to go to.
+                    result = self._go_to_app(asked, steps) or self._act(new and new.rest or request, steps)
         except Cancelled:
             result = Result(False, self.stop_reason or "Stopped.", steps, stopped=True)
         except (ModelError, OSError) as e:
@@ -193,7 +199,8 @@ class Agent:
             except LookupError:
                 action = None
         said = quick.normalise(text)
-        if action or web.visit(said) or video.asked(said) or quick.dictated(text):
+        if (action or web.visit(said) or video.asked(said) or quick.dictated(text) or sums.answer(said)
+                or making.new(text, have)):
             return 2
         return 1 if apps.meant(text, have) or apps.made_in(text, have) else 0
 
@@ -322,6 +329,69 @@ class Agent:
             if sight.share_changed(before, self.driver.peek(), area, bounds) > 0.02:  # more than a spinner
                 return True
         return False
+
+    def _make(self, new: making.New, steps: list[str]) -> Result | None:
+        """Make a new note, reminder, event or folder the way its app does. None to let the model go on from there."""
+        self._home, self._came_from = new.app, self.driver.front()[0]
+        if new.folder:
+            steps.append(self.driver.system(f"folder {new.folder}"))
+        elif not self.driver.in_front(new.app):
+            steps.append(done := self._open_home())
+            if not self.driver.in_front(new.app):
+                return Result(False, done, steps)
+        made = self._perform(Action("press", keys=new.keys), self.driver.frame())
+        if made.startswith("Not done"):
+            return Result(False, made, steps)
+        steps.append(f"Made a new {new.what} with {'+'.join(new.keys)}")
+        if not self._is_new():
+            self._write(making="there is no empty field")
+            return None
+        if new.text:
+            frame, field = self.driver.frame(), self.driver.focus()
+            x, y = frame.to_grid(*field.rect.center)
+            a = Action("type", target=new.what, x=x, y=y, text=new.text, enter=new.enter, here=True)
+            try:
+                done = self._perform(a, frame)
+            except LookupError as e:
+                done = f"Not done: {e}."
+            if done != a.describe():  # it was refused, or the text did not arrive as it should
+                return Result(False, done, steps)
+            steps.append(done)
+        if new.rest:
+            return None
+        said = f": “{longtext.brief(' / '.join(new.text.splitlines()))}”" if new.text else ""
+        when = f" {self._set_time(new.text)}" if new.timed else ""
+        return Result(True, f"Made a new {new.what}{said}.{when}", steps)
+
+    def _set_time(self, text: str) -> str:
+        """Reminders offers a time for the words just typed, and Down and Return accept it. Then they leave the name. Say
+        when it goes off, as the app itself shows it. A reminder that stays silent is worse than none."""
+        self._cancel.wait(self.settle)
+        for key in ("down", "enter"):
+            self._perform(Action("press", keys=(key,)), self.driver.frame())
+        field = self.driver.focus()
+        name = field.value.strip() if field else ""
+        if not name or making.has_time(name) or not text.lower().startswith(name.lower()):
+            return "But I could not set its time, so it may not go off. Please set it in Reminders."
+        y = field.rect.center[1]
+        rows = [e.label for e in self.driver.controls() if e.rect.y <= y <= e.rect.y + e.rect.h]
+        at = next((m[1] for label in rows if (m := re.match(r"Incomplete, (.+)", label))), "")
+        self.driver.press(["esc"])
+        return f"It goes off {at[0].lower()}{at[1:]}." if at else "Please check its time in Reminders."
+
+    def _is_new(self) -> bool:
+        """Is the cursor in a field that is empty, or whose name is selected to be typed over? An app takes a moment."""
+        deadline = time.monotonic() + self.settle + 1.5
+        while True:
+            field = self.driver.focus()
+            if field is not None and not field.secure:
+                value = field.value.strip()
+                if not value or value == (self.driver.selected() or "").strip():
+                    return True
+            if time.monotonic() > deadline:
+                return False
+            if self._cancel.wait(0.1):
+                raise Cancelled
 
     def _elsewhere(self, request: str) -> bool:
         """Is this about another app than the one in front?"""
