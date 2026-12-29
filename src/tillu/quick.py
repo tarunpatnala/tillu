@@ -15,7 +15,7 @@ _COMBOS = {
     "go back": "cmd+[", "go forward": "cmd+]", "refresh": "cmd+r", "reload": "cmd+r", "undo": "cmd+z",
     "undo that": "cmd+z", "redo": "cmd+shift+z", "copy": "cmd+c", "copy that": "cmd+c", "paste": "cmd+v",
     "select all": "cmd+a", "save": "cmd+s", "find": "cmd+f", "zoom in": "cmd+=", "zoom out": "cmd+-",
-    "close window": "cmd+w", "close the window": "cmd+w", "close this window": "cmd+w", "close it": "cmd+w",
+    "close it": "cmd+w",
     "close all windows": "cmd+alt+w", "full screen": "ctrl+cmd+f", "hide this app": "cmd+h",
     "press enter": "enter", "press return": "enter", "press escape": "esc", "minimise": "cmd+m", "minimize": "cmd+m",
 }
@@ -55,6 +55,12 @@ _SYSTEM = [(what, shown, re.compile(said)) for what, shown, said in (
 # Some of these words are apps as well, so they need to be called a folder.
 _FOLDER = re.compile(r"(?:open|show|show me|go to) (?:the |my )?(?:(?P<alone>downloads|documents|desktop)"
                      r"|(?P<name>downloads|documents|desktop|pictures|movies|music|applications|home) folder)")
+_BIN = r"(?:the |my )?(?:recycle |rubbish |waste |trash |garbage )?(?:bin|trash|trash ?can|garbage|dustbin)"
+_EMPTY_BIN = re.compile(r"(?:(?:empty|clear|clean)(?: out| up)?"
+                        rf"|delete (?:everything|all|all the files|the files) (?:in|from)) {_BIN}"
+                        r"(?: (?:now|for me|completely|again|on my (?:mac|desktop|macbook)|in the dock))*")
+_OPEN_BIN = re.compile(rf"(?:open|show|show me|go to|look in|look into|what's in|what is in) {_BIN}(?: (?:now|for me))*")
+_WINDOW = re.compile(r"close (?:the |this |that |my )?(?:front |current )?window(?: (?:now|for me))*")
 _NOT_APPS = re.compile(r"\b(and|then|tabs?|windows?|files?|folders?|menu|link|page|this|that|it|all|everything|document"
                        r"|note|popup|pop-up|dialog|sidebar)\b")
 _POLITE = re.compile(r"^(?:(?:ok|okay|hey|please|can you|could you)[ ,]+)+|[ ,]+please$")
@@ -172,6 +178,12 @@ def match(text: str) -> Action | None:
     if (length := timers.seconds(t)) is not None:
         return Action("system", text=f"timer {length}",
                       shown=f"Set a timer for {timers.in_words(length)}" if length else "Cancel the timer")
+    if _EMPTY_BIN.fullmatch(t):
+        return Action("system", text="bin empty", shown="Empty the Bin")
+    if _OPEN_BIN.fullmatch(t):
+        return Action("system", text="folder .Trash", shown="Open the Bin")
+    if _WINDOW.fullmatch(t):
+        return Action("system", text="window close", shown="Close the window")
     if m := _FOLDER.fullmatch(t):
         name = (m["alone"] or m["name"]).title()
         return Action("system", text=f"folder {'' if name == 'Home' else name}".strip(), shown=f"Open {name}")
@@ -188,6 +200,7 @@ def match(text: str) -> Action | None:
             return Action("open_app", text=m[1])
     if re.fullmatch(r"(?:quit|close|exit)(?: (?:this|the) app)?", t) and t != "close":
         return Action("quit_app")
+    # An app by its exact name is closed by `apps.to_close`. This is for names that are only like one.
     if m := re.fullmatch(r"(?:quit|close|exit|shut|shut down|close down) (?:the )?"
                          r"((?!my |a )[\w.&+-]+(?: [\w.&+-]+){0,2}?)(?: app)?", t):
         if not _NOT_APPS.search(m[1]):

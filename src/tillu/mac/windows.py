@@ -54,6 +54,17 @@ def owner_at(x: float, y: float, windows: list[Window], front: int, regular: set
     return ""
 
 
+def without(image: Image.Image, bounds: Rect, there: Rect, margin: float = 8) -> Image.Image:
+    """The picture with this part of the display painted over."""
+    scale = image.width / bounds.w
+    x, y = (there.x - bounds.x - margin) * scale, (there.y - bounds.y - margin) * scale
+    if x >= image.width or y >= image.height or there.w < 2 or there.h < 2:  # on another display, or hidden at the edge
+        return image
+    out = image.copy()
+    ImageDraw.Draw(out).rectangle((x, y, x + (there.w + 2 * margin) * scale, y + (there.h + 2 * margin) * scale), fill=GREY)
+    return out
+
+
 def only_front(image: Image.Image, bounds: Rect, windows: list[Window], front: int, regular: set[int]) -> Image.Image:
     """The picture of the display with the windows of other apps painted over, where nothing of this app covers them."""
     others = set(of_others(windows, front, regular))

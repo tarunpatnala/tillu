@@ -199,7 +199,7 @@ def typing(text, **k):
 
 def test_close_an_app_needs_no_model_and_no_approval():
     r, d, ui, *_ = run("Close Chrome.", [])
-    assert r.ok and r.text == "Closed Chrome." and d.calls == [("quit_app", "chrome")] and ui.questions == []
+    assert r.ok and r.text == "Closed Google Chrome." and d.calls == [("quit_app", "Google Chrome")] and ui.questions == []
 
 
 def test_quit_this_app_means_the_one_in_front():

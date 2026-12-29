@@ -29,6 +29,7 @@ GIVES_UP = re.compile(r"\b(?:can(?:no|')t|could ?n[o']t|could not|unable to|not 
 # Words that say which of several is meant.
 WHICH = re.compile(r"\b(?:first|second|third|fourth|last|next|previous|top|bottom|left|right|upper|lower|under|below|above"
                    r"|beside|next to|near|for|from|of|by|\d+)\b", re.I)
+AGAIN = re.compile(r"\b(?:re-?open|re-?start|re-?launch|open .* again|and (?:then )?(?:open|start|launch))\b", re.I)
 AIMED = {"click", "double_click", "right_click", "drag", "type"}  # these do harm in the wrong place
 
 
@@ -133,6 +134,7 @@ class Agent:
         self._pressed: set[str] = set()  # the buttons of a video player that this task pressed
         self._home = ""  # the app that this task is for, "" when that is whichever is in front
         self._came_from = ""  # the app that was in front before
+        self._closed: set[str] = set()  # the apps that this task closed, which must not come back
         self.acting = False  # true only while taking over the pointer would be a conflict
         self.last: tuple[str, list[str], str] | None = None  # the unfinished task, its steps, and the user's own words
         self._log = None
@@ -170,9 +172,12 @@ class Agent:
         self._typed = None
         self._pressed = set()
         self._questions = 0
+        self._closed = set()
+        self.driver.dock = re.search(r"\b(?:dock|icons?)\b", request, re.I) is not None
         self._home = self._home if amending or quick.normalise(request) in quick.CONTINUE else ""
         self._open_log(request)
         steps: list[str] = []
+        closed = ""
         try:
             if quick.normalise(request) in quick.CONTINUE and self.last:
                 request, steps, self.request = self.last
@@ -185,8 +190,18 @@ class Agent:
             asked = request
             if request and not guide:
                 request = self._fill_in(request)
+            if not guide and (name := apps.window_of(request, self.driver.apps())):  # "close the Chrome window"
+                self.driver.open_app(name)
+                request = "close this window"
+            closing, rest = ([], "") if guide else apps.to_close(request, self.driver.apps())
+            if closing:
+                result = self._close(closing, steps)
+                if rest and result.ok:  # the rest is a request of its own
+                    closed, request, asked, closing, steps = result.text, rest, rest, [], []
             action = quick.match(request)
-            if not request:
+            if closing:
+                pass
+            elif not request:
                 result = Result(False, "Waiting for your answer. Ask me again when you're ready.", steps)
             elif total := sums.answer(quick.normalise(request)):
                 result = Result(True, total)
@@ -221,6 +236,8 @@ class Agent:
             result = Result(False, str(e), steps, refused=isinstance(e, NoControl))
         finally:
             self.acting = False
+        if closed:
+            result.text = f"{closed} {result.text}"
         self._write(result=result.text, ok=result.ok)
         if self._log:
             self._log.close()
@@ -468,6 +485,20 @@ class Agent:
             if self._cancel.wait(0.1):
                 raise Cancelled
 
+    def _close(self, names: list[str], steps: list[str]) -> Result:
+        """Close apps and believe macOS that they are, not the picture: their icons can stay in the Dock."""
+        shut, other = [], []
+        for name in names:
+            done = self._perform(Action("quit_app", text=name), self.driver.frame())
+            steps.append(done)
+            if done.startswith("Closed "):
+                shut.append(done.removeprefix("Closed ").rstrip("."))
+            else:
+                other.append(done)
+        said = [f"Closed {' and '.join(shut)}."] if shut else []
+        fine = all(done.endswith("isn't open.") for done in other)
+        return Result(fine, " ".join(said + other), steps)
+
     def _elsewhere(self, request: str) -> bool:
         """Is this about another app than the one in front?"""
         have = self.driver.apps()
@@ -565,7 +596,16 @@ class Agent:
         return any(all(w in _name(e).lower() for w in words) for e in frame.elements)
 
     def _system(self, a: Action) -> Result:
-        """Volume, music, lock and the like. They touch no app, so there is no screen to look at and nothing to approve."""
+        """Volume, music, lock and the like. They touch no app, so there is no screen to look at and nothing to approve.
+
+        The Bin is the exception, because what is in it cannot come back.
+        """
+        if a.text == "bin empty":
+            if self.driver.system("bin look") == "empty":
+                return Result(True, "The Bin is empty already.")
+            if not self.ui.confirm("Empty the Bin?\nWhat is in it is gone for good."):
+                self._check()
+                return Result(False, "Not done: the Bin stays as it is.")
         self.ui.status("" if a.text == "screenshot" else a.describe())  # a caption would be in the picture
         self._check()
         try:
@@ -620,6 +660,7 @@ class Agent:
         notes: list[str] = []
         led, returned = False, 0
         picked: set[str] = set()  # names that several controls had, and the user said which
+        trail: list[tuple] = []  # what was done since the last question
         task, texts = longtext.take_out(task, self.request)
         left = self.cfg.max_steps
         while True:
@@ -675,7 +716,8 @@ class Agent:
             if action.kind == "ask":
                 task, notes = self._advised(task, action.text, steps)
                 continue
-            if already := self._typed_already(action, frame) or self._would_undo(action, frame):
+            if already := (self._typed_already(action, frame) or self._closed_already(action)
+                           or self._would_undo(action, frame)):
                 state, why = already
                 if state in told:
                     return Result(True, state, steps)
@@ -699,6 +741,18 @@ class Agent:
                     return Result(False, f"I'm stuck: “{tried}” changes nothing.", steps)
                 task, notes = self._advised(task, f"I'm stuck. “{tried}” changes nothing. What should I do?", steps)
                 last_key, repeats = None, 0
+                continue
+            trail.append(key)
+            if len(trail) > 4 and trail[-1] == trail[-3] == trail[-5] != trail[-2] == trail[-4] and self._may_ask():
+                again = f"“{action.describe(brief=True)}”"
+                said = self._ask(f"I keep going back and forth, and would do {again} again. Is it done?")
+                if questions.yes(said):
+                    self.last = None
+                    return Result(True, "Done.", steps)
+                if not said:
+                    raise Unanswered
+                steps.append(f"Asked whether it is done. The user answered: {said}")
+                task, notes, trail = f"{task}\nThe user adds: {said}", [f"The user just said: “{said}”."], []
                 continue
             if action.kind.endswith("click") and (alike := self._alike(action, frame)) and _low(action.target) not in picked:
                 picked.add(_low(action.target))
@@ -829,7 +883,12 @@ class Agent:
         elif a.kind == "open_app":
             a.text = d.open_app(a.text)
         elif a.kind == "quit_app":
-            return d.quit_app(a.text)
+            done = d.quit_app(a.text)
+            if not done.endswith("unsaved work."):  # it is closed now, or was before
+                name = next(iter(apps.names_in(a.text, d.apps())), a.text)
+                self._closed.add(name)
+                self._home = "" if self._home == name else self._home
+            return done
         elif a.kind == "open_url":
             d.open_url(a.text, a.browser)
         elif a.kind == "wait":
@@ -909,6 +968,16 @@ class Agent:
         if a.text.strip() != text or abs(nx - x) >= 60 or abs(ny - y) >= 60:
             return None
         return f"“{longtext.brief(text)}” is in place.", f"“{text}” is typed there already."
+
+    def _closed_already(self, a: Action) -> tuple[str, str] | None:
+        """The same for an app that this task closed. Models take its icon in the Dock for a sign that it is open."""
+        if a.kind not in {"open_app", "quit_app", "click", "double_click"} or not self._closed or AGAIN.search(self.request):
+            return None
+        name = next(iter(apps.names_in(a.text or a.target, {n: Path(n) for n in self._closed})), None)
+        if name is None or a.kind not in {"open_app", "quit_app"} and _low(a.target) not in {
+                _low(n) for n in apps.names_of(name, {name: Path(name)})}:
+            return None
+        return f"{name} is closed.", f"{name} is closed, even if its icon is still in the Dock."
 
     def _would_undo(self, a: Action, frame: Frame) -> tuple[str, str] | None:
         """How the video is, and what to tell the model, if it is as asked for and this step would undo that.

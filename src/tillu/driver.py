@@ -50,6 +50,7 @@ class Frame:
     window: str = ""
     elements: list[Element] = field(default_factory=list)
     fingerprint: bytes = b""
+    running: list[str] = field(default_factory=list)  # the apps that are open now, as macOS knows them
 
     def to_screen(self, nx: float, ny: float) -> tuple[float, float]:
         """0-1000 model grid to screen points, kept one point inside the display."""
@@ -68,6 +69,8 @@ class NoControl(OSError):
 
 
 class Driver(Protocol):
+    dock: bool  # may the model see and use the Dock? Its icons look the same whether an app is open or not
+
     def frame(self) -> Frame: ...
     # As in a frame, but looks longer for a video player's buttons, unless it has to be quick.
     def controls(self, quick: bool = False) -> list[Element]: ...

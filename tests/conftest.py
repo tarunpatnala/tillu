@@ -21,7 +21,7 @@ class FakeDriver:
 
     def __init__(self, app="Notes", elements=()):
         self.app, self.elements, self.calls, self.secure = app, list(elements), [], ""
-        self.color, self.changes, self.selection = 0, True, None
+        self.color, self.changes, self.selection, self.dock = 0, True, None, False
         self.field, self.takes_text, self.marked = None, True, False
 
     def _print(self):

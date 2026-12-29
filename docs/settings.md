@@ -107,6 +107,7 @@ Then quit Tillu from the menu bar and open it again. The app itself is not rebui
 | It says that macOS throws away its clicks | Turn Tillu off and on again on the page that it names. It opens again by itself |
 | It sees nothing | Turn it off and on again under **Screen & System Audio Recording**, then reopen it |
 | The page *Accessibility* is empty | From macOS 27.3 on, Tillu belongs under **System & App Protection Override**. Choose only Tillu there. On 27.0 to 27.2 the page is **Device Control and Data Access** |
+| It won't click something in the Dock | The model does not see the Dock, because an icon there looks the same whether the app is open or not. Say "dock" or "icon" in your request |
 | It says it can't find an app | Say the name that the app has in the Applications folder |
 | Control+Space does something else | Set another `hotkey`, or free the shortcut in System Settings > Keyboard |
 | Bluetooth headphones sound like a phone call | Leave `microphone` empty, so that it uses the Mac's own |

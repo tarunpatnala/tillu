@@ -135,3 +135,38 @@ def test_where_the_front_window_is(ax):
     assert module.window(1) is None
     fake.app = {}
     assert module.window(1) is None
+
+
+def item(char, modifiers, enabled):
+    return {"AXTitle": "Papierkorb entleeren", "AXMenuItemCmdChar": char, "AXMenuItemCmdModifiers": modifiers,
+            "AXEnabled": enabled}
+
+
+@pytest.mark.parametrize("items, empty", [
+    ([item(",", 0, True), item("\x08", 1, True), item("\x08", 3, True)], False),
+    ([item(",", 0, True), item("\x08", 1, False)], True), ([item(",", 0, True)], None), ([], None)])
+def test_finder_knows_whether_the_bin_is_empty_in_any_language(ax, items, empty):
+    fake, module = ax
+    menu = node("AXMenuBarItem", "Finder", [node("AXMenu", children=items)])
+    fake.app = {"AXMenuBar": node("AXMenuBar", children=[node("AXMenuBarItem", "Apple"), menu])}
+    assert module.bin_is_empty(1) is empty
+
+
+def test_where_the_dock_is(ax):
+    fake, module = ax
+    fake.app = {"AXChildren": [node("AXList", x=35, y=702, w=954, h=56)]}
+    assert module.dock(1) == Rect(35, 702, 954, 56)
+    fake.app = {}
+    assert module.dock(1) is None
+
+
+@pytest.mark.parametrize("closes, result", [(True, True), (False, False)])
+def test_closing_a_window_is_believed_only_when_it_is_gone(ax, monkeypatch, closes, result):
+    fake, module = ax
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    window = node("AXWindow", "Note") | {"AXCloseButton": node("AXButton")}
+    fake.app = {"AXFocusedWindow": window, "AXWindows": [window]}
+    fake.AXUIElementPerformAction = lambda button, what: closes and fake.app["AXWindows"].clear()
+    assert module.close_window(1) is result
+    del window["AXCloseButton"]
+    assert module.close_window(1) is None

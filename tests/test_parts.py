@@ -339,7 +339,8 @@ def test_was_named(app, request_, named):
 @pytest.mark.parametrize("said,kind,text", [
     ("close chrome", "quit_app", "chrome"), ("Quit the Obsidian app.", "quit_app", "obsidian"), ("exit", "quit_app", ""),
     ("Close Visual Studio Code", "quit_app", "visual studio code"), ("close this app", "quit_app", ""),
-    ("close this window", "press", ""), ("close the tab", None, ""), ("close", None, ""), ("close my email", None, ""),
+    ("close this window", "system", "window close"), ("close the tab", None, ""), ("close", None, ""),
+    ("close my email", None, ""),
     ("close chrome and open safari", None, ""),
 ])
 def test_quick_closing(said, kind, text):

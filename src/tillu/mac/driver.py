@@ -30,6 +30,8 @@ class MacDriver:
         self.input = Input()
         self._display: tuple[int, Rect] | None = None
         self._release: threading.Timer | None = None
+        self.dock = False
+        self._dock: tuple[float, Rect | None] = (0.0, None)  # when it was looked up, and where it is
         self.moved: Callable[[Rect], None] = lambda _bounds: None  # told when the task goes on to another display
 
     def new_task(self) -> None:
@@ -75,7 +77,8 @@ class MacDriver:
         if self.cfg.use_accessibility and app and ax.trusted():
             title, elements = ax.controls(app.processIdentifier(), bounds)
         img = self._own(self.screen.grab(number, bounds), bounds, app)
-        return Frame(capture.encode(img), bounds, name, title, elements, self._fingerprint(number, bounds))
+        running = [str(a.localizedName()) for a in self._regular()]
+        return Frame(capture.encode(img), bounds, name, title, elements, self._fingerprint(number, bounds), running)
 
     def controls(self, quick: bool = False) -> list[Element]:
         app = front_app()
@@ -99,15 +102,36 @@ class MacDriver:
         there, pid = windows.on_screen(), int(app.processIdentifier())
         if not any(w.pid == pid and w.layer == 0 for w in there) and ax.window(pid) is not None:
             return None  # its window is run by another program
-        regular = {int(a.processIdentifier()) for a in AppKit.NSWorkspace.sharedWorkspace().runningApplications()
-                   if a.activationPolicy() == 0}
-        return there, pid, regular
+        return there, pid, {int(a.processIdentifier()) for a in self._regular()}
+
+    @staticmethod
+    def _regular() -> list:
+        """The apps that are open and have windows or a Dock icon."""
+        return [a for a in AppKit.NSWorkspace.sharedWorkspace().runningApplications() if a.activationPolicy() == 0]
+
+    @staticmethod
+    def _pid(bundle: str) -> int | None:
+        found = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_(bundle)
+        return int(found[0].processIdentifier()) if found else None
 
     def _own(self, image, bounds: Rect, app):
+        """The picture without the windows of other apps, and without the Dock unless the user speaks of it."""
         around = self._around(app)
-        return image if around is None else windows.only_front(image, bounds, *around)
+        image = image if around is None else windows.only_front(image, bounds, *around)
+        there = None if self.dock else self._where_dock()
+        return image if there is None else windows.without(image, bounds, there)
+
+    def _where_dock(self) -> Rect | None:
+        looked, there = self._dock
+        if time.monotonic() - looked > 10:
+            pid = self._pid("com.apple.dock") if ax.trusted() else None
+            there = ax.dock(pid) if pid else None
+            self._dock = time.monotonic(), there
+        return there
 
     def _check_place(self, x: float, y: float) -> None:
+        if not self.dock and (there := self._where_dock()) is not None and there.contains(x, y):
+            raise LookupError("that is the Dock. Use open_app or quit_app for apps")
         app = front_app()
         around = self._around(app)
         if around is not None and (other := windows.owner_at(x, y, *around)):
@@ -182,12 +206,13 @@ class MacDriver:
             self.input.press(["cmd", "alt", "w"])
             return "Closed the Finder windows."
         app.terminate()
-        deadline = time.monotonic() + 6
+        deadline = time.monotonic() + 15  # a browser with many tabs takes its time
         while time.monotonic() < deadline:
             time.sleep(0.15)
             front_app()  # lets macOS bring its list up to date
             if app.isTerminated():
                 return f"Closed {found}."
+        app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)  # so that you see what it asks
         return f"{found} is still open. It may be asking about unsaved work."
 
     def _running(self) -> dict:
@@ -222,7 +247,34 @@ class MacDriver:
         return Path(str(app.path())) if app else None
 
     def system(self, what: str) -> str:
+        name, _, rest = what.partition(" ")
+        if name == "bin":
+            return self._bin(rest)
+        if name == "window":
+            closed = ax.close_window(front_app().processIdentifier())
+            if closed is None:  # an app that draws its own windows
+                self.input.press(["cmd", "w"])
+            still = "The window is still open. It may be asking about unsaved work."
+            return still if closed is False else "Closed the window."
         return system.run(what, self.input)
+
+    def _bin(self, what: str) -> str:
+        """Finder knows whether the Bin is empty, and its own shortcut empties it without another question."""
+        finder = self._pid("com.apple.finder")
+        if finder is None:
+            raise LookupError("Finder is not running")
+        if what == "look":
+            return "empty" if ax.bin_is_empty(finder) else "full"
+        self.open_app("Finder")
+        if not self._is_front(Path("Finder.app")):
+            raise LookupError("Finder does not come to the front")
+        self.input.press(["cmd", "shift", "alt", "delete"])
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            time.sleep(0.3)
+            if ax.bin_is_empty(finder):
+                return "The Bin is empty."
+        return "The Bin is not empty yet. Something in it may be in use."
 
     def typing_blocked(self) -> str:
         return "a password field is active, and I never type in those" if ax.password_field_active() else ""

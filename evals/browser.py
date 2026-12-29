@@ -34,7 +34,7 @@ class BrowserDriver:
         self.browser = self.pw.chromium.launch(executable_path=os.environ.get("CHROMIUM"))  # unset: Playwright's own
         self.page = self.browser.new_page(viewport={"width": W, "height": H})
         self.page.goto((Path(__file__).parent / "pages" / page_file).as_uri())
-        self.app, self.with_elements, self.log = app, elements, []
+        self.app, self.with_elements, self.log, self.dock = app, elements, [], False
 
     def close(self):
         self.browser.close()

@@ -118,20 +118,58 @@ def _front_window(app):
 
 def title(pid: int) -> str:
     """The title of the window that `controls` reads."""
+    front = _front_window(_app(pid))
+    return _text(_get(front, "AXTitle")) if front is not None else ""
+
+
+def _place(el) -> Rect | None:
+    return _rect({name: value for name in ("AXPosition", "AXSize") if (value := _get(el, name)) is not None})
+
+
+def _app(pid: int):
     app = AS.AXUIElementCreateApplication(pid)
     AS.AXUIElementSetMessagingTimeout(app, 0.25)
+    return app
+
+
+def dock(pid: int) -> Rect | None:
+    """Where the Dock's icons are. `pid` is the Dock's."""
+    icons = next((c for c in _get(_app(pid), "AXChildren") or [] if _get(c, "AXRole") == "AXList"), None)
+    return _place(icons) if icons is not None else None
+
+
+def bin_is_empty(pid: int) -> bool | None:
+    """Finder greys out "Empty Bin" when there is nothing in it. None when it does not say. `pid` is Finder's."""
+    bar = _get(_app(pid), "AXMenuBar")
+    for menu in (_get(bar, "AXChildren") or [])[1:2] if bar is not None else []:
+        for items in _get(menu, "AXChildren") or []:
+            for item in _get(items, "AXChildren") or []:
+                # Known by its shortcut, Shift+Command+Delete, because its name depends on the language.
+                if _get(item, "AXMenuItemCmdChar") == "\x08" and _get(item, "AXMenuItemCmdModifiers") in (1, 3):
+                    return not _get(item, "AXEnabled")
+    return None
+
+
+def close_window(pid: int) -> bool | None:
+    """Press the red button of the front window. False when the window stays, None when it has no such button."""
+    app = _app(pid)
     front = _front_window(app)
-    return _text(_get(front, "AXTitle")) if front is not None else ""
+    button = _get(front, "AXCloseButton") if front is not None else None
+    if button is None:
+        return None
+    before = len(_get(app, "AXWindows") or [])
+    AS.AXUIElementPerformAction(button, "AXPress")
+    for _ in range(15):
+        time.sleep(0.1)
+        if len(_get(app, "AXWindows") or []) < before:
+            return True
+    return False
 
 
 def window(pid: int) -> Rect | None:
     """Where the window is that `controls` reads, or None when the app has none or does not say."""
-    app = AS.AXUIElementCreateApplication(pid)
-    AS.AXUIElementSetMessagingTimeout(app, 0.25)
-    front = _front_window(app)
-    if front is None:
-        return None
-    return _rect({name: value for name in ("AXPosition", "AXSize") if (value := _get(front, name)) is not None})
+    front = _front_window(_app(pid))
+    return _place(front) if front is not None else None
 
 
 def _read(app, bounds: Rect, budget: float, limit: int,

@@ -94,6 +94,8 @@ def user_message(task: str, frame: Frame, steps: list[str], notes: list[str]) ->
     parts = [f"Task: {task}"]
     if frame.app:
         parts.append(f"App in front: {frame.app}" + (f", window “{frame.window[:80]}”" if frame.window else ""))
+    if frame.running:
+        parts.append(f"Open apps: {', '.join(frame.running[:20])}. All others are closed.")
     if frame.elements:
         lines = [_element_line(e, frame) for e in _chosen(task, frame.elements)]
         parts.append("Controls macOS reports, with their exact centres:\n" + "\n".join(lines))

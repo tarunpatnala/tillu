@@ -67,3 +67,11 @@ def test_nothing_is_painted_when_the_app_is_alone(windows):
     alone = [windows.Window(Rect(0, 0, 1000, 500), CLAUDE, "Claude", 0)]
     image = Image.new("RGB", (500, 250), "white")
     assert windows.only_front(image, SCREEN, alone, CLAUDE, REGULAR) is image
+
+
+def test_the_dock_can_be_hidden(windows):
+    white, dock = Image.new("RGB", (500, 250), "white"), Rect(200, 450, 600, 40)
+    image = windows.without(white, SCREEN, dock)
+    assert at(image, 500, 470) == windows.GREY and at(image, 500, 400) == at(image, 100, 470) == (255, 255, 255)
+    for elsewhere in (Rect(200, 520, 600, 40), Rect(1200, 450, 600, 40)):  # hidden at the edge, or on another display
+        assert windows.without(white, SCREEN, elsewhere) is white

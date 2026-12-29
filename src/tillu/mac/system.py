@@ -32,7 +32,7 @@ def run(what: str, keys: Input) -> str:
         place = Path("/Applications") if rest == "Applications" else Path.home() / rest
         subprocess.run(["/usr/bin/open", str(place)], check=True, timeout=15)
         time.sleep(1)
-        return f"Opened {rest or 'your home folder'}."
+        return f"Opened {'the Bin' if rest == '.Trash' else rest or 'your home folder'}."
     if name == "lock":
         keys.press(["ctrl", "cmd", "q"])
         return "Locked the screen."

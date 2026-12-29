@@ -118,6 +118,47 @@ def meant(request: str, apps: dict[str, Path]) -> str | None:
     return found[1] if found else None
 
 
+_EXTRA = r"(?:[ ,]+(?:for me|now|right now|please|too|as well|again|completely|entirely|at once|thanks|thank you))*[\s.!?]*$"
+_CLOSE = re.compile(
+    r"^\W*(?:(?:ok|okay|hey|please|now|then|and|also|can you|could you|will you|i want to|i want you to|i'd like to|let's"
+    r"|just)[ ,]+)*(?P<how>close|quit|exit|shut|kill|end|turn off|get rid of)(?: down| out of| out| off)?\s+(?P<what>.+?)"
+    + _EXTRA, re.I)
+_KIND = re.compile(r" (?:(?:web )?browser|app|application|program)$", re.I)
+_SOUNDS = {"Music", "TV", "Clock", "Phone", "Home"}  # "turn off the music" is about the sound
+
+
+def to_close(request: str, apps: dict[str, Path]) -> tuple[list[str], str]:
+    """The apps that a request asks to close, and what it asks for after that: "close Chrome and open Notes"."""
+    m = _CLOSE.match(request.replace("’", "'"))
+    if m is None:
+        return [], ""
+    what = re.sub(r"^(?:all )?(?:(?:of|the|my) )*(.+?) windows$", r"\1", m["what"], flags=re.I)
+    found: list[str] = []
+    parts = re.split(r"(\s*,\s*(?:and then |and |then )?|\s+(?:and then|and|then)\s+)", what)
+    for n in range(0, len(parts), 2):
+        said = re.sub(_EXTRA, "", re.sub(r"^(?:(?:all|the|my|this|that) )+", "", parts[n].strip(), flags=re.I), flags=re.I)
+        name = _called(said, apps)
+        if name is None and found:
+            return found, "".join(parts[n:]).strip()
+        if name is None or m["how"].lower() == "turn off" and name in _SOUNDS:
+            return [], ""
+        found.append(name)
+    return list(dict.fromkeys(found)), ""
+
+
+def window_of(request: str, apps: dict[str, Path]) -> str | None:
+    """The app of which one window is to be closed, and not the app itself."""
+    m = _CLOSE.match(request.replace("’", "'"))
+    name = re.fullmatch(r"(?:(?:the|my|this|that) )?(.+?) window", m["what"], re.I) if m else None
+    return _called(name[1], apps) if name else None
+
+
+def _called(said: str, apps: dict[str, Path]) -> str | None:
+    """The app of exactly this name, and nothing that is only like it, because closing the wrong one is no fun."""
+    names = {_bare(n): full for n, full in reversed(_spoken(apps).items())}
+    return names.get(_bare(said)) or names.get(_bare(_KIND.sub("", said)))
+
+
 # Things that are made in one app, whatever is open now. The first that is installed counts.
 _MADE_IN = [(re.compile(said, re.I), app) for said, app in (
     (r"\bstick(?:y|ie)(?: notes?)?\b|\bpost-?its?\b", "Stickies"),

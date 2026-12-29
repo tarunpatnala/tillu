@@ -704,6 +704,8 @@ def two_displays(mac_driver, monkeypatch):
     monkeypatch.setattr(module.ax, "controls", lambda pid, bounds, *_a, **_k: ("Title", [bounds]))
     monkeypatch.setattr(module.MacDriver, "_around", lambda self, app: None)  # see test_windows
     monkeypatch.setattr(module.MacDriver, "_browser", staticmethod(lambda url: None))
+    monkeypatch.setattr(module.MacDriver, "_regular", staticmethod(list))
+    monkeypatch.setattr(module.MacDriver, "_where_dock", lambda self: None)
     monkeypatch.setattr(module, "front_app", lambda: this.asked.append("front") or app)
     monkeypatch.setattr(module.apps, "find", lambda name, _have: ("Notes", Path("/Applications/Notes.app")))
     monkeypatch.setattr(module.subprocess, "run", opened)

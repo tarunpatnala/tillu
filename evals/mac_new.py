@@ -3,8 +3,8 @@
     uv run python evals/mac_new.py OUT_FOLDER [TASK ...]
 
 Each starts with a large window of another app in front, as in daily use. Without a task it checks clicks, windows and
-staying in the app, and needs no model. The task "made" makes new notes and the like, also without it. The others are done
-by the screen model.
+staying in the app, and needs no model. The task "made" makes new notes and the like, and "closing" closes apps and
+empties the Bin, also without it. The others are done by the screen model.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from pathlib import Path
 
 import ApplicationServices as AS
 import Quartz
+from Foundation import NSURL, NSFileManager
 from PIL import Image
 
 from tillu import config
@@ -205,6 +206,61 @@ MADE = {
 }
 
 
+def is_open(app):
+    return any(a.localizedName() == app for a in driver._regular())
+
+
+def closing():
+    """Close apps in other words than "close X", and empty a Bin that has something in it."""
+    for request, app in (("Close sticky notes for me", "Stickies"), ("Close the TextEdit app now, please", "TextEdit")):
+        driver.open_app(app)
+        front_page()
+
+        @check(request)
+        def _(request=request, app=app):
+            was, t = is_open(app), time.monotonic()
+            r = agent.run(request)
+            took = time.monotonic() - t
+            time.sleep(1)
+            now = is_open(app)
+            return was and r.ok and not now, f"{r.text} {took:.1f} s, open: {now}, {driver.front()[0]} in front"
+
+    @check("close one app and open another")
+    def _():
+        r = agent.run("Close Safari and open Notes")
+        return r.ok and not is_open("Safari") and driver.front()[0] == "Notes", r.text
+
+    @check("the model does not see the Dock")
+    def _():
+        frame = driver.frame()
+        image = Image.open(io.BytesIO(frame.image))
+        picture("no-dock", image)
+        x, y = frame.to_grid(*driver._where_dock().center)
+        spot = image.getpixel((image.width * x // 1000, image.height * y // 1000))
+        return max(abs(a - b) for a, b in zip(spot, windows.GREY, strict=True)) < 6, f"{spot}, open apps: {frame.running}"
+
+    for n in range(2):
+        old = Path(f"~/tillu-old-{n}.txt").expanduser()
+        old.write_text("old")
+        NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(NSURL.fileURLWithPath_(str(old)), None, None)
+    time.sleep(2)
+    for request, wanted in (("Empty the bin", "The Bin is empty."), ("Empty the trash for me", "The Bin is empty already.")):
+        front_page()
+
+        @check(request)
+        def _(request=request, wanted=wanted):
+            t = time.monotonic()
+            r = agent.run(request)
+            left = [p.name for p in Path("~/.Trash").expanduser().glob("tillu-*")]
+            return r.text == wanted and not left, f"{r.text} {time.monotonic() - t:.1f} s, left in it: {left}"
+
+    @check("open the bin")
+    def _():
+        r = agent.run("What's in the bin?")
+        time.sleep(1)
+        return r.ok and driver.front() in (("Finder", "Trash"), ("Finder", "Bin")), f"{r.text} {driver.front()}"
+
+
 def made():
     for app in ("Notes", "Reminders", "Calendar"):  # the first time, these say hello and ask things
         driver.open_app(app)
@@ -257,6 +313,8 @@ def do(name):
 for each in names or [None]:
     if each == "made":
         made()
+    elif each == "closing":
+        closing()
     elif each:
         do(each)
     else:
