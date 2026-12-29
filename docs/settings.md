@@ -48,6 +48,27 @@ blocked_apps = ["Passwords", "Keychain Access", "1Password", "Bitwarden", "KeePa
 `~/Library/LaunchAgents`, and macOS may announce it as a background item called "open". Tillu starts Ollama by itself when
 it isn't running.
 
+## Routines
+
+`~/.config/tillu/routines.toml`. Each step is a request, just as you would say it. You can change the file by hand (*Routines*
+\> *Edit…* in Tillu's menu), and need not restart Tillu.
+
+```toml
+"deep work" = [
+    "close Mail and WhatsApp",
+    "open Obsidian",
+    "set a timer for 25 minutes",
+]
+```
+
+- A step can be anything you can ask for, up to 12 of them. Steps that need no screen model, such as opening apps and sites,
+  the volume, dark mode, timers and new notes, take one to four seconds each. Others take as long as when you say them.
+- A step can be the name of another routine.
+- "Tillu, stop" ends all of it, and "Tillu, continue" goes on with the rest.
+- The words are saved as they are, on your Mac only. Keep passwords out of them.
+- A name must not mean something already, such as "stop", "mute" or the name of an app. Tillu then asks for another one.
+- When you change a routine by voice, Tillu writes the file anew, without comments of your own.
+
 ## Telugu and Hindi
 
 With `language = "te"` or `language = "hi"`, Tillu also understands short commands in Telugu or Hindi, mixed with English

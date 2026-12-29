@@ -11,6 +11,7 @@ from pathlib import Path
 from .languages import COMMANDS
 
 PATH = Path(os.environ.get("TILLU_CONFIG", "~/.config/tillu/config.toml")).expanduser()
+ROUTINES = PATH.parent / "routines.toml"
 LOG_DIR = Path("~/Library/Logs/Tillu").expanduser()
 
 HF = "hf.co/mradermacher/"

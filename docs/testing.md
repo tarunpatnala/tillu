@@ -46,6 +46,20 @@ and said ten, so Tillu keeps timers itself now. Longer tasks in apps it has not 
 macOS 27.3 was not available to test on. Its page for the permission has a new name, and Tillu checks by itself whether its
 clicks arrive.
 
+## Routines
+
+On cloud Macs with macOS 27.0, 26.7 and 15.8, with another app in front and without the screen model:
+
+| Request | Result |
+|---|---|
+| "When I say morning, open Stickies, Notes and TextEdit and set the volume to 20" | Saved as four steps |
+| "Morning" | All four done, in 7 to 14 seconds |
+| "Save the last two things as my evening routine", after making a sticky note and closing TextEdit | Saved, and it runs in 5 to 7 seconds |
+| A routine that opens Figma, which is not installed, and Notes | Notes opens, and it says that Figma is not there |
+
+Eleven ways to save, run, change and delete routines, spoken by three macOS voices, were understood in 32 of 33 cases. In the
+other one, "Stickies" was heard as "stykis".
+
 ## Asking when something is unclear
 
 On cloud Macs with macOS 27.0 and 26.7, with the real voice and speech models. The answers were spoken by macOS voices and
@@ -164,6 +178,7 @@ uv run python evals/mac_check.py out                   # on a Mac. It takes over
 uv run python evals/mac_system.py out                  # on a Mac: volume, dark mode, dictation, login
 uv run python evals/mac_talk.py out                    # on a Mac: ask aloud, and hear the answer
 uv run python evals/mac_new.py out                     # on a Mac: clicks, and staying in the app, with another one in front
+uv run python evals/mac_new.py out routines            # on a Mac: save routines, run them, and hear them in three voices
 uv run python evals/mac_new.py out sticky note sum     # on a Mac: the same with the screen model, on requests it was not built for
 ```
 

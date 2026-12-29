@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import apps, longtext, making, prompt, questions, quick, safety, sight, sums, switches, video, web
+from . import apps, longtext, making, prompt, questions, quick, routines, safety, sight, sums, switches, video, web
 from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse, pick_schema
 from .config import Config
 from .driver import UI, Driver, Element, Frame, NoControl, Rect
@@ -120,7 +120,8 @@ def _bare(text: str) -> str:
 
 class Agent:
     def __init__(self, driver: Driver, llm: Ollama, ui: UI, cfg: Config, log_dir: Path | None = None,
-                 settle: float = 1.5, remember: Callable[[str, str], None] = lambda _setting, _app: None):
+                 settle: float = 1.5, remember: Callable[[str, str], None] = lambda _setting, _app: None,
+                 routines_file: Path | None = None):
         """`remember` keeps which app the user prefers for a job, as `config.save` does."""
         self.driver, self.llm, self.ui, self.cfg, self.log_dir, self.settle = driver, llm, ui, cfg, log_dir, settle
         self.remember = remember
@@ -135,8 +136,13 @@ class Agent:
         self._home = ""  # the app that this task is for, "" when that is whichever is in front
         self._came_from = ""  # the app that was in front before
         self._closed: set[str] = set()  # the apps that this task closed, which must not come back
+        self._done_first = ""  # what came of closing them, when there was more to do
         self.acting = False  # true only while taking over the pointer would be a conflict
         self.last: tuple[str, list[str], str] | None = None  # the unfinished task, its steps, and the user's own words
+        self.routines = routines.Routines(routines_file)
+        self._whole = ""  # this request with all that Tillu asked for, "" for a mere question
+        self._recent: list[tuple[float, str]] = []  # what was done lately, for "save this as morning"
+        self._left: tuple[str, list[str]] | None = None  # a routine that was stopped, and what it still has to do
         self._log = None
 
     # --- control ---
@@ -168,66 +174,35 @@ class Agent:
         self._cancel.clear()
         self.stop_reason = ""
         amending, self._amend_until = time.monotonic() < self._amend_until, 0.0
+        result = None if guide else self._about_routines(request)
+        if result is None:
+            self._left = None
+            result = self._one(request, guide, sure, amending)
+            if result.ok and self._whole:
+                self._recent = [*self._recent, (time.monotonic(), self._whole)][-routines.MOST:]
+        self.ui.finished(result.text, result.ok)
+        return result
+
+    def _one(self, request: str, guide: bool | None = None, sure: bool = True, amending: bool = False) -> Result:
+        """Do a single request."""
+        going_on = quick.normalise(request) in quick.CONTINUE
+        self._home = self._home if amending or going_on else ""
+        self.driver.dock = re.search(r"\b(?:dock|icons?)\b", request, re.I) is not None
+        self._whole = self._whole if going_on else request
+        return self._attempt(request, lambda steps: self._do(request, steps, guide, sure, amending))
+
+    def _attempt(self, request: str, work: Callable[[list[str]], Result]) -> Result:
+        """Run `work` with a log of its own, and turn all that can end it into a result. It adds to the steps it gets."""
         self.request = request
         self._typed = None
         self._pressed = set()
         self._questions = 0
         self._closed = set()
-        self.driver.dock = re.search(r"\b(?:dock|icons?)\b", request, re.I) is not None
-        self._home = self._home if amending or quick.normalise(request) in quick.CONTINUE else ""
+        self._done_first = ""
         self._open_log(request)
         steps: list[str] = []
-        closed = ""
         try:
-            if quick.normalise(request) in quick.CONTINUE and self.last:
-                request, steps, self.request = self.last
-                amending = False
-            elif not sure:
-                request = self.request = self._heard_right(request)
-            if guide is None:
-                guide = quick.is_guide(request) and quick.match(request) is None and (
-                    quick.asks_the_way(request) or not self._elsewhere(request))
-            asked = request
-            if request and not guide:
-                request = self._fill_in(request)
-            if not guide and (name := apps.window_of(request, self.driver.apps())):  # "close the Chrome window"
-                self.driver.open_app(name)
-                request = "close this window"
-            closing, rest = ([], "") if guide else apps.to_close(request, self.driver.apps())
-            if closing:
-                result = self._close(closing, steps)
-                if rest and result.ok:  # the rest is a request of its own
-                    closed, request, asked, closing, steps = result.text, rest, rest, [], []
-            action = quick.match(request)
-            if closing:
-                pass
-            elif not request:
-                result = Result(False, "Waiting for your answer. Ask me again when you're ready.", steps)
-            elif total := sums.answer(quick.normalise(request)):
-                result = Result(True, total)
-            elif guide:
-                result = self._guide(request)
-            elif (want := video.asked(quick.normalise(request))) and (watched := self._watch(want, steps)):
-                result = watched
-            elif (place := web.visit(quick.normalise(request))) and not self._is_app(place):
-                result = self._visit(request, place, steps)
-            elif action and not self._pressed:  # else the player was asked already, and the model looks what came of it
-                result = self._quick(request, action)
-            elif not (steps or amending and self.last) and (typed := self._dictate(request)):
-                result = typed
-            else:
-                if amending and self.last:
-                    before, steps, said = self.last
-                    self.request = f"{said}\n{request}"  # safety checks use the user's words, not the model's
-                    request = asked = self._merge(before, request)
-                self.last = (request, steps, self.request)
-                new = None if steps else making.new(request, self.driver.apps(), self.driver.front()[0])
-                if new and new.what == "note" and not apps.meant(request, self.driver.apps()):
-                    new = replace(new, app=self._preferred(request) or new.app)
-                result = self._make(new, steps) if new else None
-                if result is None:
-                    # The words to write may name an app too, and that is not the one to go to.
-                    result = self._go_to_app(asked, steps) or self._act(new and new.rest or request, steps)
+            result = work(steps)
         except Cancelled:
             result = Result(False, self.stop_reason or "Stopped.", steps, stopped=True)
         except Unanswered:
@@ -236,14 +211,271 @@ class Agent:
             result = Result(False, str(e), steps, refused=isinstance(e, NoControl))
         finally:
             self.acting = False
-        if closed:
-            result.text = f"{closed} {result.text}"
+        if self._done_first:
+            result = replace(result, text=f"{self._done_first} {result.text}")
         self._write(result=result.text, ok=result.ok)
         if self._log:
             self._log.close()
             self._log = None
-        self.ui.finished(result.text, result.ok)
         return result
+
+    def _do(self, request: str, steps: list[str], guide: bool | None, sure: bool, amending: bool) -> Result:
+        if quick.normalise(request) in quick.CONTINUE and self.last:
+            request, done, self.request = self.last
+            steps[:] = done
+            amending = False
+        elif not sure:
+            request = self.request = self._whole = self._heard_right(request)
+            if request and (done := self._about_routines(request)):  # "no, run my morning routine"
+                self._whole = ""
+                return done
+        if guide is None:
+            guide = quick.is_guide(request) and quick.match(request) is None and (
+                quick.asks_the_way(request) or not self._elsewhere(request))
+        asked = request
+        if request and not guide:
+            filled = self._fill_in(request)
+            if filled != request:
+                request = self._whole = filled
+        if not guide and (name := apps.window_of(request, self.driver.apps())):  # "close the Chrome window"
+            self.driver.open_app(name)
+            request = "close this window"
+        closing, rest = ([], "") if guide else apps.to_close(request, self.driver.apps())
+        if closing:
+            result = self._close(closing, steps)
+            if not (rest and result.ok):
+                return result
+            self._done_first = result.text
+            steps.clear()  # the rest is a request of its own
+            return self._carry_out(rest, rest, steps, guide, amending)
+        return self._carry_out(request, asked, steps, guide, amending)
+
+    def _carry_out(self, request: str, asked: str, steps: list[str], guide: bool, amending: bool) -> Result:
+        """Everything but closing apps. `asked` is the request without the answers to Tillu's questions."""
+        action = quick.match(request)
+        if not request:
+            return Result(False, "Waiting for your answer. Ask me again when you're ready.", steps)
+        if total := sums.answer(quick.normalise(request)):
+            self._whole = ""
+            return Result(True, total)
+        if guide:
+            self._whole = ""
+            return self._guide(request)
+        if (want := video.asked(quick.normalise(request))) and (watched := self._watch(want, steps)):
+            return watched
+        if (place := web.visit(quick.normalise(request))) and not self._is_app(place):
+            return self._visit(request, place, steps)
+        if action and not self._pressed:  # else the player was asked already, and the model looks what came of it
+            return self._quick(request, action)
+        if not (steps or amending and self.last) and (typed := self._dictate(request)):
+            return typed
+        if amending and self.last:
+            before, done, said = self.last
+            steps[:] = done
+            self.request = f"{said}\n{request}"  # safety checks use the user's words, not the model's
+            request = asked = self._whole = self._merge(before, request)
+        self.last = (request, steps, self.request)
+        new = None if steps else making.new(request, self.driver.apps(), self.driver.front()[0])
+        if new and new.what == "note" and not apps.meant(request, self.driver.apps()):
+            new = replace(new, app=self._preferred(request) or new.app)
+        # The words to write may name an app too, and that is not the one to go to.
+        return (new and self._make(new, steps) or self._go_to_app(asked, steps)
+                or self._act(new and new.rest or request, steps))
+
+    # --- routines ---
+
+    def _about_routines(self, request: str) -> Result | None:
+        """Run, save, show or change a routine. None when the request is about something else."""
+        if quick.normalise(request) in quick.CONTINUE and self._left:
+            return self._run_all(*self._left)
+        command = routines.understand(request, self.routines.names())
+        if command is None:
+            return None
+        try:
+            every = self.routines.all()
+        except ValueError as e:
+            return Result(False, str(e))
+        if command.what == "run":
+            return self._run_all(command.name, self._unfold(command.name, every))
+        meant_else = False
+
+        def work(_steps: list[str]) -> Result:
+            nonlocal meant_else
+            result = self._keep(command, every)
+            meant_else = result is None
+            return result or Result(True, "")
+
+        result = self._attempt(request, work)
+        return None if meant_else else result
+
+    def _unfold(self, name: str, every: dict[str, list[str]], inside: tuple[str, ...] = ()) -> list[str]:
+        """The requests of a routine, and of the routines that it runs. One that runs itself does so only once."""
+        steps = []
+        for step in every[name]:
+            other = routines.understand(step, list(every))
+            if other and other.what == "run":
+                steps += self._unfold(other.name, every, (*inside, name)) if other.name not in (*inside, name) else []
+            else:
+                steps.append(step)
+        return steps
+
+    def _run_all(self, name: str, steps: list[str]) -> Result:
+        """One request after the other. When one fails, those that build on it are left out and the others still done."""
+        self._left, failed, broken = None, [], False
+        for n, step in enumerate(steps):
+            if broken and not self._on_its_own(step):
+                failed.append(f"{step}: left out")
+                continue
+            self.ui.status(f"{name.capitalize()}, {n + 1} of {len(steps)}: {step}")
+            before = self.last
+            result = self._one(step)
+            if result.refused:
+                return result
+            if result.stopped or self._cancel.is_set():
+                again = "continue" if self.last and self.last is not before else step  # go on in the middle of it
+                self._left = name, [again, *steps[n + 1:]] if not result.ok else steps[n + 1:]
+                return Result(False, self.stop_reason or result.text, stopped=True)
+            broken = not result.ok
+            if broken:
+                failed.append(f"{step}: {result.text}")
+        if failed:
+            done = f"{len(steps) - len(failed)} of {len(steps)} done"
+            return Result(False, "\n".join([f"{name.capitalize()}: {done}. Not done:", *failed]))
+        return Result(True, f"{name.capitalize()} is done.")
+
+    def _on_its_own(self, request: str) -> bool:
+        """Does it say where, or does it need what the request before it has opened?"""
+        action = quick.match(request)
+        if action:  # "close this window" and "quit this app" are about what is in front
+            return action.kind in {"open_app", "quit_app", "open_url", "system"} and action.text not in {"", "window close"}
+        have = self.driver.apps()
+        return bool(web.visit(quick.normalise(request)) or making.new(request, have) or apps.meant(request, have)
+                    or apps.to_close(request, have)[0])
+
+    def _knows(self, request: str) -> bool:
+        """Is this a whole command, which needs no model to be understood?"""
+        return self.makes_sense(request) == 2 or bool(apps.to_close(request, self.driver.apps())[0])
+
+    def _keep(self, c: routines.Command, every: dict[str, list[str]]) -> Result | None:
+        """Everything about routines but running them. None when it was not about a routine after all."""
+        name, have = c.name, every.get(c.name, [])
+        if c.what == "list":
+            said = "\n".join(f"{n}: {', '.join(steps)}" for n, steps in every.items())
+            return Result(True, said or "You have no routines yet. Say “when I say morning, open Chrome and Mail”.")
+        if c.what == "show":
+            return Result(True, f"{name.capitalize()}: {', '.join(have)}.")
+        if c.what == "delete":
+            if not c.plain and not questions.yes(self._ask(f"Delete the routine {name}?")):
+                return Result(False, "Nothing was deleted.")
+            self.routines.put(name, [])
+            return Result(True, f"Deleted {name}. It was: {', '.join(have)}.")
+        if c.what in {"add", "remove"}:
+            return self._change(c, have)
+        if c.what == "how":
+            name = name or "morning"
+            return Result(True, f"Say “add Mail to my {name} routine” or “remove Mail from my {name} routine”. To see and "
+                                "change them all, choose Routines > Edit… in Tillu's menu.")
+        if c.what == "rename":
+            if not c.plain and not questions.yes(self._ask(f"Rename the routine {name} to {c.text}?")):
+                return Result(False, "Nothing was renamed.")
+            new = self._name_for(c.text, every)
+            if not new or new == name:
+                return Result(False, "Nothing was renamed.")
+            self.routines.put(name, [])
+            self.routines.put(new, have)
+            return Result(True, f"{name.capitalize()} is called {new} now.")
+        steps = self._steps_of(c.text) if c.what == "define" else self._lately(c)
+        if steps is None:
+            how = f"Say “when I say {name or 'morning'}, open Chrome and Mail” instead."
+            return Result(False, f"I have done nothing yet that I could save. {how}") if c.plain else None
+        if not steps:
+            return Result(False, "Nothing was saved.")
+        name = self._name_for(name, every)
+        if not name:
+            return Result(False, "Nothing was saved.")
+        return self._save(name, steps)
+
+    def _save(self, name: str, steps: list[str]) -> Result:
+        if len(steps) > routines.MOST:
+            return Result(False, f"That is {len(steps)} steps, and a routine can have {routines.MOST}. Nothing was saved.")
+        self.routines.put(name, steps)
+        self._recent = []
+        return Result(True, f"Saved. Say “{name}” to run it: {', '.join(steps)}.")
+
+    def _steps_of(self, text: str) -> list[str]:
+        text = text or self._ask("What should it do?")
+        return routines.split(text, self._knows) if text and not questions.no(text) == "" else []
+
+    def _lately(self, c: routines.Command) -> list[str] | None:
+        """The last requests. None when there are none, or when "save this as report" means the document."""
+        since = time.monotonic() - 600
+        done = [said for at, said in self._recent if at > since]
+        if not done:
+            return None
+        if c.last:
+            return done[-c.last:]
+        if len(done) == 1 and c.plain:
+            return done
+        name = f"the routine {c.name}".strip()
+        question = f"Save this as {name}?"
+        if len(done) > 1:
+            question = f"Should {name} do all {len(done)} of these, or only the last ones?"
+        if not c.plain:  # "save this as report"
+            question += " Or do you mean the document?"
+        question += f" {', '.join(done)}."
+        for ask in (question, "Please say “all”, or how many of the last, such as “the last two”."):
+            answer = self._ask(ask)
+            if not answer or questions.no(answer) == "":
+                return []
+            if not c.plain and re.search(r"\b(?:file|document|page)\b", answer, re.I):
+                return None
+            if steps := routines.picked(answer, done):
+                return steps
+        return []
+
+    def _name_for(self, name: str, every: dict[str, list[str]]) -> str:
+        """A name that can be said to run it. "" when there is none."""
+        for _ in range(3):
+            if not name:
+                name = routines.tidy(self._ask("What do you want to say to run it?"))
+            elif name in every:
+                answer = self._ask(f"You already have a routine {name}. Replace it?")
+                if questions.yes(answer):
+                    return name
+                name = routines.tidy(questions.no(answer) or "")
+            elif routines.unusable(name, self._taken):
+                name = routines.tidy(self._ask(f"“{name.capitalize()}” already does something else. What should I call it?"))
+            else:
+                return name
+            if not name:
+                return ""
+        return ""
+
+    def _taken(self, name: str) -> bool:
+        """Is this a command already, or the name of an app?"""
+        return self._knows(name) or name in {n.lower() for n in self.driver.apps()}
+
+    def _change(self, c: routines.Command, have: list[str]) -> Result | None:
+        """Add steps to a routine, or take some out. None for "add milk to groceries" when that is a list elsewhere."""
+        if c.what == "add":
+            if re.fullmatch(r"(?:an?|another|one more|some) (?:new )?steps?|something(?: else)?", c.text, re.I):
+                c = replace(c, text=self._ask("What should it do?"))
+                if not c.text or questions.no(c.text) == "":
+                    return Result(False, "Nothing was changed.")
+            text = c.text if self._knows(c.text) or not self._knows(f"open {c.text}") else f"open {c.text}"
+            steps = routines.split(text, self._knows)
+            if not c.plain and not all(map(self._knows, steps)):
+                return None
+            return self._save(c.name, [*steps, *have] if c.first else [*have, *steps])
+        words = set(re.findall(r"\w+", c.text.lower())) - {"open", "the", "step", "and"}
+        if last := re.fullmatch(r"(?:the )?(last|first)(?: (?:one|step))?", c.text, re.I):
+            words = set(re.findall(r"\w+", have[-1 if last[1].lower() == "last" else 0].lower()))
+        out = [s for s in have if words and words <= set(re.findall(r"\w+", s.lower()))]
+        if not out:
+            return Result(False, f"{c.name.capitalize()} has no such step. It does: {', '.join(have)}.") if c.plain else None
+        if len(out) == len(have):
+            return Result(False, f"That is all that {c.name} does. Say “delete the {c.name} routine” instead.")
+        return self._save(c.name, [s for s in have if s not in out])
 
     def makes_sense(self, text: str) -> int:
         """Score a request: 2 for a command that needs no model, 1 if it names an installed app, 0 otherwise."""
@@ -255,6 +487,8 @@ class Agent:
             except LookupError:
                 action = None
         said = quick.normalise(text)
+        if routines.understand(text, self.routines.names()):
+            return 2
         if (action or web.visit(said) or video.asked(said) or quick.dictated(text) or sums.answer(said)
                 or making.new(text, have)):
             return 2

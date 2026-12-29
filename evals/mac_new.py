@@ -3,8 +3,8 @@
     uv run python evals/mac_new.py OUT_FOLDER [TASK ...]
 
 Each starts with a large window of another app in front, as in daily use. Without a task it checks clicks, windows and
-staying in the app, and needs no model. The task "made" makes new notes and the like, and "closing" closes apps and
-empties the Bin, also without it. The others are done by the screen model.
+staying in the app, and needs no model. The task "made" makes new notes and the like, "closing" closes apps and empties the
+Bin, and "routines" saves some and runs them, also without it. The others are done by the screen model.
 """
 
 from __future__ import annotations
@@ -16,15 +16,17 @@ import json
 import platform
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
+import AppKit
 import ApplicationServices as AS
 import Quartz
 from Foundation import NSURL, NSFileManager
 from PIL import Image
 
-from tillu import config
+from tillu import config, routines
 from tillu.agent import Agent
 from tillu.llm import Ollama
 from tillu.mac import ax, permissions, windows
@@ -46,7 +48,8 @@ class UI:
     def status(self, text): ...
     def aim(self, x, y, label): print(f"    → {label or 'point'} at {x:.0f},{y:.0f}", flush=True)
     def marks(self, marks, text): ...
-    def ask(self, question): return "Use your best judgement."
+    answer = "Use your best judgement."
+    def ask(self, question): return self.answer
     def finished(self, text, ok): print(f"    {text}", flush=True)
 
     def confirm(self, question):
@@ -99,7 +102,7 @@ def shown():
 
 cfg = config.load()
 driver = MacDriver(cfg)
-agent = Agent(driver, NoModel(), UI(), cfg, config.LOG_DIR)
+agent = Agent(driver, NoModel(), UI(), cfg, config.LOG_DIR, routines_file=out / "routines.toml")
 
 
 def check(name):
@@ -170,7 +173,9 @@ def basics():
 
     @check("an app that is not there")
     def _():
+        agent.ui.answer = None  # nobody answers "Which app do you mean?"
         r = agent.run("Open Figma")
+        agent.ui.answer = UI.answer
         return not r.ok and driver.front()[0] == "Safari", r.text
 
 
@@ -261,6 +266,113 @@ def closing():
         return r.ok and driver.front() in (("Finder", "Trash"), ("Finder", "Bin")), f"{r.text} {driver.front()}"
 
 
+def heard():
+    """Are the names of routines, and what they do, understood when they are spoken? With the name first, as you say it."""
+    import numpy as np
+
+    from tillu.voice import RATE, Speech
+
+    agent.routines.put("morning", ["open Notes"])
+    agent.routines.put("deep work", ["open TextEdit"])
+    speech = Speech(cfg.whisper_model, cfg.language, cfg.accurate, agent.makes_sense, [], driver.apps)
+    speech.load()
+    quiet, right, wrong = np.zeros(RATE, "float32"), 0, []
+    phrases = {"when I say evening, open Safari, Notes and Stickies": ("define", "evening", 3),
+               "when I say movie time, open YouTube and turn on dark mode": ("define", "movie time", 2),
+               "create a routine called focus that opens Obsidian and Calendar": ("define", "focus", 2),
+               "save this as my evening routine": ("save", "evening", 0),
+               "save the last three things as work": ("save", "work", 0),
+               "morning": ("run", "morning", 0), "run my morning routine": ("run", "morning", 0),
+               "deep work": ("run", "deep work", 0), "what routines do I have": ("list", "", 0),
+               "add Stickies to my morning routine": ("add", "morning", 0),
+               "delete the deep work routine": ("delete", "deep work", 0)}
+    for voice in ("Samantha", "Daniel", "Rishi"):
+        for said, want in phrases.items():
+            subprocess.run(["say", "-v", voice, "-o", "/tmp/say.wav", "--data-format=LEI16@16000", f"Tillu, {said}"],
+                           check=True, timeout=60)
+            raw = Path("/tmp/say.wav").read_bytes()
+            sound = np.frombuffer(raw[raw.index(b"data") + 8:], "<i2").astype("float32") / 32768
+            text = speech.request(np.concatenate([quiet, sound, quiet]))
+            c = routines.understand(text or "", agent.routines.names())
+            steps = routines.split(c.text, agent._knows) if c and c.what == "define" else []
+            got = c and (c.what, c.name, len(steps))
+            right += got == want
+            wrong += [] if got == want else [f"{voice}: {said!r} was heard as {text!r}"]
+    result("routines by voice", right >= 0.85 * 3 * len(phrases), f"{right} of {3 * len(phrases)} right. {wrong}")
+
+
+def replay():
+    """Save routines by saying them, and run them with another app in front."""
+    from tillu.mac.app import TilluApp
+
+    for app in ("Stickies", "Notes", "TextEdit"):
+        agent.run(f"close {app}")
+    front_page()
+
+    @check("say what a routine does")
+    def _():
+        r = agent.run("When I say morning, open Stickies, Notes and TextEdit and set the volume to 20")
+        return r.ok and len(agent.routines.all()["morning"]) == 4, f"{r.text} {agent.routines.path.read_text()!r}"
+
+    @check("run it by its name")
+    def _():
+        t = time.monotonic()
+        r = agent.run("Morning")
+        took = time.monotonic() - t
+        there = [is_open(a) for a in ("Stickies", "Notes", "TextEdit")]
+        loud = subprocess.run(["osascript", "-e", "output volume of (get volume settings)"], capture_output=True, text=True)
+        loud = loud.stdout.strip()  # "missing value" on a Mac without speakers
+        ok = r.ok and all(there) and loud in {"20", "missing value"}
+        return ok, f"{r.text} {took:.1f} s, open: {there}, volume {loud}"
+
+    picture("morning", Image.open(io.BytesIO(driver.frame().image)))
+    front_page()
+
+    @check("save what was just done")
+    def _():
+        agent.run("Create a new sticky note saying water the plants")
+        agent.run("Close TextEdit")
+        r = agent.run("Save the last two things as my evening routine")
+        driver.open_app("TextEdit")
+        front_page()
+        t = time.monotonic()
+        again = agent.run("run my evening routine")
+        time.sleep(1)
+        ok = r.ok and again.ok and not is_open("TextEdit")
+        return ok, f"{r.text} Then: {again.text} {time.monotonic() - t - 1:.1f} s, TextEdit open: {is_open('TextEdit')}"
+
+    @check("an app that is not there")
+    def _():
+        agent.run("When I say broken, open Figma and Notes")
+        agent.ui.answer = None
+        front_page()
+        r = agent.run("broken")
+        agent.ui.answer = UI.answer
+        return not r.ok and "1 of 2" in r.text and driver.front()[0] == "Notes", f"{r.text!r} {driver.front()[0]} in front"
+
+    @check("the menu lists them")
+    def _():
+        app = AppKit.NSApplication.sharedApplication()
+        app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)
+        a = TilluApp.alloc().initWithConfig_(cfg)
+        a.agent = agent
+        a.build_menu()
+        seen = []
+
+        def look():
+            time.sleep(2)
+            subprocess.run(["screencapture", "-x", "/tmp/menu.png"], timeout=30)
+            seen.extend(str(i.title()) for i in a.routines_menu.itemArray())
+            a.routines_menu.performSelectorOnMainThread_withObject_waitUntilDone_("cancelTracking", None, False)
+
+        threading.Thread(target=look, daemon=True).start()
+        a.routines_menu.popUpMenuPositioningItem_atLocation_inView_(None, (500, 500), None)  # waits until it closes
+        picture("menu", Image.open("/tmp/menu.png"))
+        return seen == ["Morning", "Evening", "Broken", "", "Edit…"], seen
+
+    agent.routines.path.unlink()
+
+
 def made():
     for app in ("Notes", "Reminders", "Calendar"):  # the first time, these say hello and ask things
         driver.open_app(app)
@@ -315,6 +427,9 @@ for each in names or [None]:
         made()
     elif each == "closing":
         closing()
+    elif each == "routines":
+        replay()
+        heard()
     elif each:
         do(each)
     else:
