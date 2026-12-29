@@ -14,6 +14,7 @@ you. It runs entirely on your own Mac with open models: no account, no API key, 
 | "Tillu, type see you at five" | Types it where the cursor is |
 | "Tillu, add buy milk to this note" | Types it on a new line at the end |
 | "Tillu, turn the volume down" | Does it at once. Also mute, next song, brightness, dark mode, screenshot, lock, timers |
+| "Tillu, when I say morning, open Chrome, Obsidian and Gmail" | Saves a routine. "Tillu, morning" then opens all three |
 | "Tillu, where do I change the battery settings?" | Points at the place and explains. Questions never click |
 | "Tillu, stop" | Stops whatever it is doing |
 
@@ -68,6 +69,23 @@ screen goes round a loop: take a screenshot, pick one action, check that it is s
 
 Tillu works in silence and talks only when it needs you: something is missing ("Set a timer": "For how long?"), several
 things fit ("I see 3 called Reply. Which one?"), it may have misheard you, or it is stuck. "Never mind" ends it.
+
+### Routines
+
+A routine is several requests under one name. Make one in either of two ways:
+
+- Say what it does: "Tillu, when I say **deep work**, close Mail and WhatsApp, open Obsidian and set a timer for 25 minutes".
+- Do the steps first, one by one, and then say "Tillu, save this as **deep work**". If it isn't clear which ones you mean, it
+  asks.
+
+Run it with "Tillu, deep work". Tillu goes through the steps in order. If one fails, it still does the others that don't
+depend on it, and tells you which one failed. Risky steps still wait for your click.
+
+To change one, say "add Slack to my deep work routine", "remove the timer from my deep work routine", "rename …" or "delete …".
+"What routines do I have?" lists them. They are also in Tillu's menu, where *Edit…* opens
+[the file](docs/settings.md#routines) that holds them.
+
+### Good to know
 
 Name the app when it is not the one in front ("… in Obsidian"), and the site when you search ("search YouTube for …").
 

@@ -93,6 +93,7 @@ def mac(monkeypatch, tmp_path):
     monkeypatch.setattr(app.capture, "display_under_pointer", lambda: (1, Rect(0, 0, 1440, 900)))
     monkeypatch.setattr(app.EventTap, "start", lambda self: True)
     monkeypatch.setattr(app, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(app, "ROUTINES", tmp_path / "routines.toml")
     monkeypatch.setattr(app.login, "FILE", tmp_path / "LaunchAgents" / "login.plist")
     monkeypatch.setattr(app.TilluApp, "warm", lambda self: None)
     monkeypatch.setattr(app, "Detector", MagicMock())
@@ -448,6 +449,36 @@ def test_the_switches_in_the_menu_survive_a_restart(mac, monkeypatch, tmp_path, 
     for now in (not usual, usual):
         getattr(a, item)(sender)
         assert getattr(config.load(file), key) is now and sender.setState_.call_args.args == (int(now),)
+
+
+def test_the_menu_lists_the_routines_and_runs_them(mac, monkeypatch):
+    a, app, opened = mac.start(), sys.modules["tillu.mac.app"], MagicMock()
+    monkeypatch.setattr(app.subprocess, "Popen", opened)
+    made = app.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_
+    menu = MagicMock()
+
+    def titles():
+        made.reset_mock()
+        a.menuNeedsUpdate_(menu)
+        return [c.args[:2] for c in made.call_args_list]
+
+    assert titles()[0][1] is None and "None yet" in titles()[0][0]  # nothing to click
+    a.agent.routines.put("deep work", ["open Notes", "open Obsidian"])
+    assert titles() == [("Deep work", "menuRoutine:"), ("Edit…", "menuEditRoutines:")]
+    a.menuRoutine_(MagicMock(title=lambda: "Deep work"))
+    mac.pump(lambda: not a.busy and a.overlay.view.caption == "Deep work is done.")
+    assert [c[1].lower() for c in mac.driver.calls if c[0] == "open_app"] == ["notes", "obsidian"]
+    a.menuEditRoutines_(None)
+    assert opened.call_args.args[0] == ["/usr/bin/open", "-t", str(a.agent.routines.path)]
+
+
+def test_said_by_name_a_routine_runs_and_the_app_stays_busy_until_its_end(mac):
+    a = mac.start()
+    a.agent.routines.put("morning", ["open Notes", "open Obsidian"])
+    a.named("Morning.")
+    assert a.busy
+    mac.pump(lambda: not a.busy)
+    assert a.overlay.view.caption == "Morning is done." and mac.driver.task_over.call_count == 1
 
 
 def test_starting_deletes_old_logs(mac, tmp_path):

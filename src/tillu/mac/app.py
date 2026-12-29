@@ -28,7 +28,7 @@ from PyObjCTools import AppHelper
 
 from .. import bundle, config, login, logs, quick, update
 from ..agent import Agent, Result
-from ..config import LOG_DIR, Config
+from ..config import LOG_DIR, ROUTINES, Config
 from ..languages import COMMANDS
 from ..llm import ModelError, Ollama
 from ..ollama import Starter
@@ -135,7 +135,7 @@ class TilluApp(NSObject):
         self.driver.moved = lambda bounds: AppHelper.callAfter(self.follow, bounds)
         start = Starter(self.cfg.ollama_url, lambda: AppHelper.callAfter(self.starting_ollama))
         llm = Ollama(self.cfg.ollama_url, self.cfg.model, self.cfg.context, start=start)
-        self.agent = Agent(self.driver, llm, self.ui, self.cfg, LOG_DIR, remember=config.save)
+        self.agent = Agent(self.driver, llm, self.ui, self.cfg, LOG_DIR, remember=config.save, routines_file=ROUTINES)
         self.transcriber = Speech(self.cfg.whisper_model, self.cfg.language, self.cfg.accurate, self.agent.makes_sense,
                                   self.cfg.words, self.driver.apps)
         _, self.bounds = capture.display_under_pointer()
@@ -238,7 +238,7 @@ class TilluApp(NSObject):
         menu = NSMenu.alloc().init()
         switches = {"menuListen:": self.cfg.listen, "menuAloud:": self.cfg.ask_aloud, "menuSpeak:": self.cfg.speak,
                     "menuLogin:": login.on()}
-        for title, action in (("Ask…", "menuAsk:"), ("Stop", "menuStop:"), (None, None),
+        for title, action in (("Ask…", "menuAsk:"), ("Stop", "menuStop:"), ("Routines", None), (None, None),
                               ("Listen for “Tillu”", "menuListen:"), ("Ask questions aloud", "menuAloud:"),
                               ("Speak answers", "menuSpeak:"),
                               ("Open at login", "menuLogin:"), ("Open logs", "menuLogs:"),
@@ -248,10 +248,34 @@ class TilluApp(NSObject):
                 continue
             entry = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
             entry.setTarget_(self)
+            if action is None:
+                self.routines_menu = NSMenu.alloc().init()
+                self.routines_menu.setDelegate_(self)  # it is filled each time it opens
+                entry.setSubmenu_(self.routines_menu)
             if action in switches:
                 entry.setState_(int(switches[action]))
             menu.addItem_(entry)
         self.item.setMenu_(menu)
+
+    def menuNeedsUpdate_(self, menu):
+        """List the routines as they are now, also those written into the file by hand."""
+        menu.removeAllItems()
+        names = self.agent.routines.names()
+        for title, action in [(name.capitalize(), "menuRoutine:") for name in names] or [
+                ("None yet. Say “when I say morning, open Chrome and Mail”", None)]:
+            menu.addItem_(entry := NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, ""))
+            entry.setTarget_(self)
+        menu.addItem_(NSMenuItem.separatorItem())
+        menu.addItem_(entry := NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Edit…", "menuEditRoutines:", ""))
+        entry.setTarget_(self)
+
+    def menuRoutine_(self, sender):
+        if self.busy:
+            self.stop("Stopped.")
+        self.submit(str(sender.title()))
+
+    def menuEditRoutines_(self, _s):
+        subprocess.Popen(["/usr/bin/open", "-t", str(self.agent.routines.file())])
 
     def menuAsk_(self, _s):
         self.type_request()
