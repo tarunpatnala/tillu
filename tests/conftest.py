@@ -75,6 +75,8 @@ class FakeDriver:
     def apps(self): return {n: Path(f"/Applications/{n}.app") for n in ("Google Chrome", "Obsidian", "Notes", "Mail")}
     def focus(self): return self.field
     def selected(self): return self.selection
+    def tabs(self, browser=""): return []
+    def close_tab(self, tab): raise AssertionError("there are no tabs")
     def open_url(self, url, browser=""): self._did("open_url", url, *([browser] if browser else []))
     def typing_blocked(self): return self.secure
 

@@ -28,9 +28,11 @@ macOS 27.0 and 26.7. The first ones need no model:
 | "Set a timer for three seconds" | Rings on time, with a message |
 | "Remind me to call mom tomorrow at 6 pm" | Made, and it reads the time back: "It goes off tomorrow at 6:00 PM" |
 | "Close sticky notes for me" | Closed in 1.5 seconds, and it stays closed |
+| "Close the YouTube tab", with 5 tabs in Safari, Chrome and Edge | Only that one is closed, in half a second |
 | "Empty the bin", with two files in it | Empty in 1.2 seconds, after one question. Asked again: "The Bin is empty already" |
 | "Open Figma", which is not installed | It says so and clicks nothing |
 | A click that would land in the app behind | Refused |
+| A model that wants to press ⌘W again and again | One tab is closed, and none when the one in front is not the one asked for |
 
 With the 4B model on macOS 27.0, on requests it was not built around:
 

@@ -4,7 +4,8 @@
 
 Each starts with a large window of another app in front, as in daily use. Without a task it checks clicks, windows and
 staying in the app, and needs no model. The task "made" makes new notes and the like, "closing" closes apps and empties the
-Bin, and "routines" saves some and runs them, also without it. The others are done by the screen model.
+Bin, "tabs" closes tabs in the browsers that are here, and "routines" saves some and runs them, also without it. The others
+are done by the screen model.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 import AppKit
@@ -266,6 +268,83 @@ def closing():
         return r.ok and driver.front() in (("Finder", "Trash"), ("Finder", "Bin")), f"{r.text} {driver.front()}"
 
 
+class PressesOn(NoModel):
+    """Wants to press cmd+w for as long as it is asked, as the 4B model did."""
+
+    asked = 0
+
+    def chat(self, _system, _user, _image, schema, *_args, **_more):
+        self.asked += 1
+        if "app" in schema.get("properties", {}):
+            return {"app": driver.front()[0]}
+        return {"thought": "The tab has to be closed.", "action": "press", "keys": "cmd+w"}
+
+
+def tabs_closed():
+    """Only the tab that was asked for is closed, in each browser that is here."""
+    pages = []
+    for n, title in enumerate(("Inbox - Gmail", "lofi beats - YouTube", "GitHub", "Obsidian Forum", "Doomsday - YouTube")):
+        pages.append(Path(f"/tmp/tab{n}.html"))
+        pages[-1].write_text(f"<title>{title}</title><h1>{title}</h1>")
+    for browser in ("Safari", "Google Chrome", "Microsoft Edge"):  # Firefox does not list its tabs
+        if browser in driver.apps():
+            try:
+                tabs_of(browser, pages)
+            except subprocess.TimeoutExpired:
+                print(f"      {browser} does not start here", flush=True)
+
+
+def tabs_of(browser, pages):
+    def fill():
+        for page in pages:
+            subprocess.run(["open", "-a", browser, str(page)], timeout=100)
+            time.sleep(1.5)
+
+    def there():
+        return [t.title.split(" - ")[0] for t in read(browser) if " tab" not in t.title.lower()]
+
+    def left(request, wanted, answer=None, start=lambda: None, llm=None):
+        """`wanted` are the tabs that have to be gone after it. With `llm`, macOS does not tell the tabs."""
+        @check(f"{browser}: {request}{', by a model that presses on' if llm else ''}")
+        def _():
+            start()
+            was, task = there(), Agent(driver, llm or NoModel(), UI(), cfg)
+            task.ui.answer = answer
+            driver.tabs = (lambda _browser="": []) if llm else read
+            t = time.monotonic()
+            try:
+                r = task.run(request)
+            finally:
+                driver.tabs = read
+            took = time.monotonic() - t
+            time.sleep(1)
+            now = there()
+            gone = sorted((Counter(was) - Counter(now)).elements())
+            asked = f", model asked {llm.asked} times" if llm else ""
+            return gone == sorted(wanted), f"{r.text!r} {took:.1f} s{asked}. Before: {was}, now: {now}"
+
+    read = driver.tabs
+    first = ["--args", "--no-first-run", "--no-default-browser-check"]
+    subprocess.Popen(["open", "-a", browser, *(first if browser in ("Google Chrome", "Microsoft Edge") else [])])
+    time.sleep(4 if browser == "Safari" else 20)
+    fill()
+    driver.open_app(browser)
+    left("Close the GitHub tab", ["GitHub"])
+    left("Close the YouTube tab", ["lofi beats"], answer="the lofi one")
+    left(f"Close the Gmail tab in {browser.split()[-1]}", ["Inbox"], start=lambda: driver.open_app("Notes"))
+    left("Close the Netflix tab", [], answer="none of them")
+    driver.open_app(browser)
+    fill()
+    driver.open_app(browser)
+    left("Close the Gmail tab", [], llm=PressesOn())  # another one is in front
+    picture(f"tabs-{browser.split()[-1]}", Image.open(io.BytesIO(driver.frame().image)))
+    left("Close the Doomsday tab", ["Doomsday"], llm=PressesOn())  # that one is in front
+    others = there()
+    others.remove(driver.front()[1].split(" - ")[0])
+    left("Close the other tabs", others, answer="yes")
+    driver.quit_app(browser)
+
+
 def heard():
     """Are the names of routines, and what they do, understood when they are spoken? With the name first, as you say it."""
     import numpy as np
@@ -427,6 +506,8 @@ for each in names or [None]:
         made()
     elif each == "closing":
         closing()
+    elif each == "tabs":
+        tabs_closed()
     elif each == "routines":
         replay()
         heard()

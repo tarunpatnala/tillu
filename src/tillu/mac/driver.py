@@ -8,9 +8,10 @@ from pathlib import Path
 
 import AppKit
 
-from .. import apps, sight, video
+from .. import apps, sight, video, web
 from ..config import Config
-from ..driver import Element, Frame, Rect
+from ..driver import Element, Frame, Rect, Tab
+from ..tabs import brief
 from . import ax, capture, system, windows
 from .events import Input
 
@@ -239,6 +240,43 @@ class MacDriver:
         self._wait_for(path)  # until then the model would see the app that was open before
         time.sleep(0.8)
         self._follow()
+
+    def tabs(self, browser: str = "") -> list[Tab]:
+        front = front_app()
+        pid, found = front.processIdentifier() if front else 0, []
+        for app in sorted(self._regular(), key=lambda a: a.processIdentifier() != pid):
+            name = str(app.localizedName())
+            if name.lower() in web.BROWSERS and browser.lower() in name.lower() and ax.trusted():
+                found += [Tab(title, name, shown, window, element)
+                          for title, shown, window, element in ax.tabs(app.processIdentifier(), name == "Safari")]
+        return found
+
+    def close_tab(self, tab: Tab) -> str:
+        pid = next((int(a.processIdentifier()) for a in self._regular() if a.localizedName() == tab.app), None)
+        alone = tab.app == "Safari"
+        there = ax.tabs(pid, alone) if pid else []
+        # Closing one tab can give the others new elements, and Chrome adds to a title how much memory the tab uses.
+        now = next((t for t in there if tab.element is not None and t[3] == tab.element), None) or next(
+            (t for t in there if (brief(t[0]), t[2]) == (brief(tab.title), tab.window)), None)
+        if now is None:
+            return ""
+        _, _, window, element = now
+        if element is None or not ax.press_close(element):
+            self.open_app(tab.app)
+            ax.show_tab(pid, element, window)
+            for _ in range(20):  # the shortcut closes what is in front, so be sure that it is this one
+                time.sleep(0.1)
+                first = next((t for t in ax.tabs(pid, alone) if t[1]), None)
+                if first is not None and first[2:] == (0, element) and self.front()[0] == tab.app:
+                    break
+            else:
+                return "I could not bring it to the front, so I closed nothing"
+            self.press(["cmd", "w"])
+        for _ in range(30):
+            time.sleep(0.1)
+            if len(ax.tabs(pid, alone)) < len(there):
+                return ""
+        return "it may be asking whether to leave the page"
 
     @staticmethod
     def _browser(url: str) -> Path | None:

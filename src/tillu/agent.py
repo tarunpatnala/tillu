@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import apps, longtext, making, prompt, questions, quick, routines, safety, sight, sums, switches, video, web
+from . import apps, longtext, making, prompt, questions, quick, routines, safety, sight, sums, switches, tabs, video, web
 from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse, pick_schema
 from .config import Config
 from .driver import UI, Driver, Element, Frame, NoControl, Rect
@@ -30,6 +30,8 @@ GIVES_UP = re.compile(r"\b(?:can(?:no|')t|could ?n[o']t|could not|unable to|not 
 WHICH = re.compile(r"\b(?:first|second|third|fourth|last|next|previous|top|bottom|left|right|upper|lower|under|below|above"
                    r"|beside|next to|near|for|from|of|by|\d+)\b", re.I)
 AGAIN = re.compile(r"\b(?:re-?open|re-?start|re-?launch|open .* again|and (?:then )?(?:open|start|launch))\b", re.I)
+# These ask for more than one tab or window to be closed.
+SEVERAL = re.compile(r"\b(?:all|every|everything|both|tabs|windows|them|others?|rest|two|three|four|five|\d+)\b", re.I)
 AIMED = {"click", "double_click", "right_click", "drag", "type"}  # these do harm in the wrong place
 
 
@@ -137,6 +139,7 @@ class Agent:
         self._came_from = ""  # the app that was in front before
         self._closed: set[str] = set()  # the apps that this task closed, which must not come back
         self._done_first = ""  # what came of closing them, when there was more to do
+        self._shut = 0  # tabs and windows that the model closed for this task
         self.acting = False  # true only while taking over the pointer would be a conflict
         self.last: tuple[str, list[str], str] | None = None  # the unfinished task, its steps, and the user's own words
         self.routines = routines.Routines(routines_file)
@@ -187,6 +190,7 @@ class Agent:
         """Do a single request."""
         going_on = quick.normalise(request) in quick.CONTINUE
         self._home = self._home if amending or going_on else ""
+        self._shut = self._shut if amending or going_on else 0
         self.driver.dock = re.search(r"\b(?:dock|icons?)\b", request, re.I) is not None
         self._whole = self._whole if going_on else request
         return self._attempt(request, lambda steps: self._do(request, steps, guide, sure, amending))
@@ -255,6 +259,12 @@ class Agent:
         action = quick.match(request)
         if not request:
             return Result(False, "Waiting for your answer. Ask me again when you're ready.", steps)
+        if not guide and (want := tabs.wanted(quick.normalise(request))) and (closed := self._close_tabs(want, steps)):
+            if not (want.rest and closed.ok):
+                return closed
+            self._done_first = f"{self._done_first} {closed.text}".strip()
+            rest = request[-len(want.rest):] if request.lower().endswith(want.rest) else want.rest
+            return self._carry_out(rest, rest, [], guide, amending)
         if total := sums.answer(quick.normalise(request)):
             self._whole = ""
             return Result(True, total)
@@ -487,7 +497,7 @@ class Agent:
             except LookupError:
                 action = None
         said = quick.normalise(text)
-        if routines.understand(text, self.routines.names()):
+        if routines.understand(text, self.routines.names()) or tabs.wanted(said):
             return 2
         if (action or web.visit(said) or video.asked(said) or quick.dictated(text) or sums.answer(said)
                 or making.new(text, have)):
@@ -733,6 +743,85 @@ class Agent:
         fine = all(done.endswith("isn't open.") for done in other)
         return Result(fine, " ".join(said + other), steps)
 
+    def _close_tabs(self, want: tabs.Want, steps: list[str]) -> Result | None:
+        """Close the tabs that are meant and no other. None when macOS does not tell which tabs there are."""
+        if want.this and not want.others:
+            return self._quick("close this tab", quick.match("close this tab"))
+        there = self.driver.tabs(want.browser)
+        browsers = list(dict.fromkeys(t.app for t in there))
+        found = next((fit for app in browsers if (fit := tabs.fitting(want, [t for t in there if t.app == app]))), [])
+        if not there:
+            return None
+        if not found and not want.browser and want.name and self.driver.front()[0] not in browsers and (
+                self._shows(want.name, self.driver.frame())):
+            return None  # the app in front has tabs of its own kind
+        if not found:
+            called = f"a tab called {want.name}" if want.name else "that tab" if want.place else "other tabs"
+            if not want.name and not want.place:
+                return Result(True, "There are no other tabs.")
+            answer = self._ask(f"I don't see {called}. Which one do you mean?\n{tabs.listed(there)}")
+            found = tabs.picked(answer, there) if answer and questions.no(answer) is None else []
+        if len(found) > 1 and not want.every and not tabs.one_each(want.name, found):
+            of = f" with {want.name}" if want.name else ""
+            answer = self._ask(f"I see {len(found)} tabs{of}. Which one?\n{tabs.listed(found)}")
+            found = tabs.picked(answer, found) if answer and questions.no(answer) is None else []
+        elif len(found) > 3 and not want.name:
+            found = found if questions.yes(self._ask(f"Close {len(found)} tabs?\n{tabs.listed(found)}")) else []
+        if not found:
+            return Result(False, "I closed nothing.")
+        shut = []
+        for tab in found:
+            title = tabs.brief(tab.title)
+            self.ui.status(f"Close “{title}”")
+            self._check()
+            self.acting = True
+            try:
+                why = self.driver.close_tab(tab)
+            finally:
+                self.acting = False
+            self._write(close_tab=tab.title, app=tab.app, came_of_it=why or "closed")
+            if why:
+                done = f"Closed {len(shut)} tabs. " if shut else ""
+                return Result(False, f"{done}“{title}” is still open: {why}.", steps)
+            shut.append(title)
+            steps.append(f"Closed the tab “{title}”")
+        return Result(True, f"Closed the tab “{shut[0]}”." if len(shut) == 1 else f"Closed {len(shut)} tabs.", steps)
+
+    def _tab_wanted(self) -> tabs.Want | None:
+        """The tab that this task is to close, when that is a single one."""
+        said = quick.normalise(self.request.partition("\n")[0])
+        want, action = tabs.wanted(said), quick.match(said)
+        if want is None and action and action.kind == "quit_app" and action.text.lower() in web.SITES:
+            want = tabs.Want(name=action.text)
+        return None if want is None or want.every else want
+
+    def _shuts(self, a: Action) -> bool:
+        """Does this close a tab or a window?"""
+        if a.kind == "press":
+            return "cmd" in a.keys and a.keys[-1:] == ("w",)
+        about = re.search(r"\b(?:tabs?|windows?)\b", self.request, re.I)
+        return a.kind == "click" and about is not None and re.fullmatch(
+            r"(?:the )?(?:close(?: (?:this |the )?(?:tab|window))?|[x×])(?: button)?", _low(a.target)) is not None
+
+    def _shut_already(self, a: Action) -> tuple[str, str] | None:
+        """⌘W closes whatever is in front, and there is always another one. Once is enough, unless more are asked for."""
+        if not self._shut or not self._shuts(a) or SEVERAL.search(self.request):
+            return None
+        return "It is closed.", "You have closed a tab or window for this task already, and only one was asked for."
+
+    def _wrong_tab(self, a: Action, frame: Frame) -> str:
+        """Why this would close something else than the tab that was asked for, "" when it would not."""
+        want = self._tab_wanted()
+        if want is None:
+            return ""
+        all_of_them = a.kind == "press" and (a.keys[-1:] == ("q",) or self._shuts(a) and a.keys != ("cmd", "w"))
+        if a.kind == "quit_app" or all_of_them:
+            return "That closes all tabs, and only one was asked for, so I closed nothing."
+        if a.kind != "press" or not self._shuts(a) or self._shut or not want.name or not frame.window:
+            return ""
+        return "" if tabs.named(want.name, [tabs.Tab(frame.window, frame.app)]) else (
+            f"The tab in front is “{tabs.brief(frame.window)}”, and not {want.name}, so I closed nothing.")
+
     def _elsewhere(self, request: str) -> bool:
         """Is this about another app than the one in front?"""
         have = self.driver.apps()
@@ -798,10 +887,16 @@ class Agent:
             action.text = frame.app
             self.request += f"\n{frame.app}"
         try:
+            # An app of exactly this name is closed before it comes to this. Gmail is not Mail.
+            if action.kind == "quit_app" and action.text.lower() in web.SITES:
+                raise LookupError(f"{action.text} is a site")
             done = self._perform(action, frame)
         except LookupError as e:
             if action.kind == "open_app" and not self._shows(action.text, frame):
                 return self._other_app(request, action.text)
+            site = tabs.Want(name=action.text)  # "close YouTube"
+            if action.kind == "quit_app" and tabs.fitting(site, self.driver.tabs()):
+                return self._close_tabs(site, [])
             if action.kind in {"open_app", "quit_app"}:  # not an app, so let the model look at the screen
                 steps: list[str] = []
                 self.last = (request, steps, self.request)
@@ -950,7 +1045,13 @@ class Agent:
             if action.kind == "ask":
                 task, notes = self._advised(task, action.text, steps)
                 continue
-            if already := (self._typed_already(action, frame) or self._closed_already(action)
+            if wrong := self._wrong_tab(action, frame):
+                if wrong in told:
+                    return Result(False, wrong, steps)
+                told.add(wrong)
+                notes = [f"{wrong} Click the tab that was asked for, and then press cmd+w."]
+                continue
+            if already := (self._typed_already(action, frame) or self._closed_already(action) or self._shut_already(action)
                            or self._would_undo(action, frame)):
                 state, why = already
                 if state in told:
@@ -1012,6 +1113,11 @@ class Agent:
             else:
                 still = False
             steps.append(longtext.hide(outcome, texts))
+            if self._shuts(action) and not still:
+                self._shut += 1
+                if (tab := self._tab_wanted()) and not tab.rest:
+                    self.last = None
+                    return Result(True, "Closed the tab.", steps)
             if want and action.kind in {"click", "double_click"} and not still and (watched := self._opened(want, steps)):
                 self.last = None
                 return watched

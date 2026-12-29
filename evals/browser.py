@@ -115,6 +115,9 @@ class BrowserDriver:
         return self.page.evaluate("""() => { const e = document.activeElement; return e && e.selectionStart != null
             ? e.value.slice(e.selectionStart, e.selectionEnd) : String(getSelection()) }""")
 
+    def tabs(self, browser=""):
+        return []
+
     def open_url(self, url, browser=""):
         self.log.append(("open_url", url))
 

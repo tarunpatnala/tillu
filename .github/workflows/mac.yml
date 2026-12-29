@@ -81,6 +81,12 @@ jobs:
         if: always()
         timeout-minutes: 8
         run: uv run --no-dev python evals/mac_talk.py out 2>&1 | tee out/talk.txt | cut -c1-600; exit ${PIPESTATUS[0]}
+      - name: Close one tab and no other, in each browser
+        if: always()
+        timeout-minutes: 12
+        run: |
+          sudo xattr -dr com.apple.quarantine /Applications/*.app || true  # skips the question at the first launch
+          uv run --no-dev python evals/mac_new.py out tabs 2>&1 | tee out/tabs.txt | cut -c1-600; exit ${PIPESTATUS[0]}
       - name: Save and run routines, and understand them when spoken
         if: always()
         timeout-minutes: 8

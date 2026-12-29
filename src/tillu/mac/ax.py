@@ -166,6 +166,64 @@ def close_window(pid: int) -> bool | None:
     return False
 
 
+def tabs(pid: int, alone: bool = False) -> list[tuple]:
+    """(title, is it shown, number of the window, element) of each tab from left to right, the front window first.
+
+    `alone` is for a browser that does not list a tab when it is the only one, which is Safari. Then the window stands for
+    it, and there is no element.
+    """
+    app = _app(pid)
+    front, found = _front_window(app), []
+    windows = _get(app, "AXWindows") or []
+    for number, window in enumerate(sorted(windows, key=lambda w: w != front)):
+        if _get(window, "AXSubrole") not in (None, "AXStandardWindow"):
+            continue
+        there: list = []
+        _find_tabs(window, there)
+        places = {n: _place(tab) for n, tab in enumerate(there)}
+        order = sorted(places, key=lambda n: (round(places[n].y / 12), places[n].x) if places[n] else (0, n))
+        for tab in (there[n] for n in order):
+            title = _text(_get(tab, "AXTitle")) or _text(_get(tab, "AXDescription"))
+            found.append((title, bool(_get(tab, "AXValue")), number, tab))
+        if alone and not there:
+            found.append((_text(_get(window, "AXTitle")), True, number, None))
+    return found
+
+
+def _find_tabs(el, found: list, depth: int = 0) -> None:
+    role = _get(el, "AXRole")
+    if role == "AXWebArea" or depth > 14:  # a page has tabs of its own
+        return
+    if _get(el, "AXSubrole") == "AXTabButton":
+        found.append(el)
+        return
+    for child in _get(el, "AXChildren") or []:
+        _find_tabs(child, found, depth + 1)
+
+
+def press_close(tab) -> bool:
+    """Close a tab by its own button or action, which cannot close another one. False when it has none."""
+    for action in AS.AXUIElementCopyActionNames(tab, None)[1] or []:  # Safari hides the button of a tab that is not used
+        if action.lower().startswith("name:close tab"):
+            return AS.AXUIElementPerformAction(tab, action) == 0
+    for child in _get(tab, "AXChildren") or []:
+        name = f"{_get(child, 'AXTitle')} {_get(child, 'AXDescription')}".lower()
+        if _get(child, "AXRole") == "AXButton" and "close" in name:
+            return AS.AXUIElementPerformAction(child, "AXPress") == 0
+    return False
+
+
+def show_tab(pid: int, tab, window: int) -> None:
+    """Bring this tab of the window with this number to the front. `tab` is None for the only one in it."""
+    app = _app(pid)
+    front = _front_window(app)
+    windows = sorted(_get(app, "AXWindows") or [], key=lambda w: w != front)
+    if window < len(windows):
+        AS.AXUIElementPerformAction(windows[window], "AXRaise")
+    if tab is not None:
+        AS.AXUIElementPerformAction(tab, "AXPress")
+
+
 def window(pid: int) -> Rect | None:
     """Where the window is that `controls` reads, or None when the app has none or does not say."""
     front = _front_window(_app(pid))

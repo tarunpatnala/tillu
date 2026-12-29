@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -68,6 +68,15 @@ class NoControl(OSError):
     """macOS throws away the clicks and keys, so there is no point in going on."""
 
 
+@dataclass(frozen=True)
+class Tab:
+    title: str
+    app: str  # the browser it is in
+    shown: bool = False  # is it the one in front in its window?
+    window: int = 0
+    element: Any = None  # what macOS calls it, for the driver
+
+
 class Driver(Protocol):
     dock: bool  # may the model see and use the Dock? Its icons look the same whether an app is open or not
 
@@ -85,6 +94,8 @@ class Driver(Protocol):
     def front(self) -> tuple[str, str]: ...  # the app in front and the title of its window, as in a frame
     def in_front(self, name: str) -> bool: ...  # is this app, by its name in `apps`, the one in front?
     def apps(self) -> dict[str, Path]: ...  # what is installed
+    def tabs(self, browser: str = "") -> list[Tab]: ...  # of this browser, or of all with the one in front first
+    def close_tab(self, tab: Tab) -> str: ...  # closes only this one. "" when it is gone, else why it is not
     def open_url(self, url: str, browser: str = "") -> None: ...
     def system(self, what: str) -> str: ...  # volume, music, lock: returns what came of it, raises LookupError if it can't
     def focus(self) -> Element | None: ...  # the text field the keyboard goes to, or None when it is not known to be one
