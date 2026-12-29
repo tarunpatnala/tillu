@@ -48,7 +48,8 @@ class UI:
     def status(self, text): ...
     def aim(self, x, y, label): print(f"    → {label or 'point'} at {x:.0f},{y:.0f}", flush=True)
     def marks(self, marks, text): ...
-    def ask(self, question): return "Use your best judgement."
+    answer = "Use your best judgement."
+    def ask(self, question): return self.answer
     def finished(self, text, ok): print(f"    {text}", flush=True)
 
     def confirm(self, question):
@@ -172,7 +173,9 @@ def basics():
 
     @check("an app that is not there")
     def _():
+        agent.ui.answer = None  # nobody answers "Which app do you mean?"
         r = agent.run("Open Figma")
+        agent.ui.answer = UI.answer
         return not r.ok and driver.front()[0] == "Safari", r.text
 
 
@@ -341,9 +344,10 @@ def replay():
     @check("an app that is not there")
     def _():
         agent.run("When I say broken, open Figma and Notes")
-        agent.ui.ask = lambda _question: None  # nobody answers "Which app do you mean?"
+        agent.ui.answer = None
         front_page()
         r = agent.run("broken")
+        agent.ui.answer = UI.answer
         return not r.ok and "1 of 2" in r.text and driver.front()[0] == "Notes", f"{r.text!r} {driver.front()[0]} in front"
 
     @check("the menu lists them")
