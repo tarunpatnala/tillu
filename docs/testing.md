@@ -48,13 +48,13 @@ clicks arrive.
 
 ## Routines
 
-Also on a cloud Mac, with another app in front and without the screen model:
+On cloud Macs with macOS 26.7 and 15.8, with another app in front and without the screen model:
 
 | Request | Result |
 |---|---|
 | "When I say morning, open Stickies, Notes and TextEdit and set the volume to 20" | Saved as four steps |
-| "Morning" | All four done, in 10.5 seconds |
-| "Save the last two things as my evening routine", after making a sticky note and closing TextEdit | Saved, and it runs in 6.4 seconds |
+| "Morning" | All four done, in 7 to 11 seconds |
+| "Save the last two things as my evening routine", after making a sticky note and closing TextEdit | Saved, and it runs in 5 to 7 seconds |
 | A routine that opens Figma, which is not installed, and Notes | Notes opens, and it says that Figma is not there |
 
 Eleven ways to save, run, change and delete routines, spoken by three macOS voices, were understood in 32 of 33 cases. In the
