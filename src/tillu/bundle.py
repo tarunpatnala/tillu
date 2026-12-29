@@ -18,6 +18,7 @@ from pathlib import Path
 from . import __version__
 
 ID = "local.tillu.app"
+ICON = Path(__file__).parent / "mac" / "Tillu.icns"  # drawn in docs/images/icon.svg
 
 LAUNCHER = """#include <stdio.h>
 #include <stdlib.h>
@@ -52,9 +53,9 @@ def compile_launcher(out: Path, python: str = sys.executable, cc: str = "clang")
 def info_plist() -> dict:
     return {
         "CFBundleName": "Tillu", "CFBundleDisplayName": "Tillu", "CFBundleIdentifier": ID,
-        "CFBundleExecutable": "Tillu", "CFBundlePackageType": "APPL", "CFBundleVersion": __version__,
-        "CFBundleShortVersionString": __version__, "LSMinimumSystemVersion": "14.0", "LSUIElement": True,
-        "LSMultipleInstancesProhibited": True, "NSHighResolutionCapable": True,
+        "CFBundleExecutable": "Tillu", "CFBundleIconFile": ICON.name, "CFBundlePackageType": "APPL",
+        "CFBundleVersion": __version__, "CFBundleShortVersionString": __version__, "LSMinimumSystemVersion": "14.0",
+        "LSUIElement": True, "LSMultipleInstancesProhibited": True, "NSHighResolutionCapable": True,
         "NSMicrophoneUsageDescription": "Tillu listens for its name and your requests. Audio stays on this Mac, unsaved.",
     }
 
@@ -66,6 +67,8 @@ def build(folder: Path) -> Path:
     if app.exists():
         shutil.rmtree(app)
     (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "Resources").mkdir()
+    shutil.copy(ICON, app / "Contents" / "Resources")
     with (app / "Contents" / "Info.plist").open("wb") as f:
         plistlib.dump(info_plist(), f)
     compile_launcher(app / "Contents" / "MacOS" / "Tillu")

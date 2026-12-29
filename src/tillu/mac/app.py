@@ -34,7 +34,7 @@ from ..llm import ModelError, Ollama
 from ..ollama import Starter
 from ..voice import Mic, Recorder, Speech
 from ..wake import Detector, Listener, Reply, without_name
-from . import capture, permissions
+from . import capture, icon, permissions
 from .driver import MacDriver
 from .overlay import Overlay, Panels
 from .restart import reopen
@@ -152,6 +152,8 @@ class TilluApp(NSObject):
         else:
             say = "Say “Tillu” and what you want, or hold" if self.cfg.listen else "Hold"
             self.overlay.caption(f"Ready. {say} {self.key_name()} to talk. Tap it to type.", linger=6)
+        if in_own_app():
+            icon.wear(own_app())
         threading.Thread(target=self.warm, daemon=True).start()
         threading.Thread(target=logs.tidy, args=(LOG_DIR, self.cfg.keep_logs), daemon=True).start()
         if self.cfg.listen:
