@@ -41,6 +41,7 @@ _POLITE = r"\W*(?:(?:ok|okay|hey|please|now|then|and|can you|could you|i want to
 _MAKE = r"(?:create|make|add|start|write|take|leave|put|jot down|set up|set|open(?= (?:an? |another )?new)|new)"
 _CALLED = r"(?:called|named|titled|with the (?:title|name))"
 _SAYING = r"(?:saying|that says|which says|with the (?:text|words)|reading)(?: that)?"
+NAMED = rf"\b(?:{_CALLED}|{_SAYING})\b"  # where its text begins
 _NEW = re.compile(
     rf"{_POLITE}(?:{_MAKE} )?(?:me )?(?:(?:an?|another|one|the) )?(?:(?:new|quick|short|little|empty|blank) )*(?:{_KIND})\b"
     rf"(?P<place>(?: (?:in|on|to) (?:the |my )?(?:calendar|desktop|downloads|documents)(?: folder)?)?)"

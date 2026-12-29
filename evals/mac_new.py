@@ -4,8 +4,8 @@
 
 Each starts with a large window of another app in front, as in daily use. Without a task it checks clicks, windows and
 staying in the app, and needs no model. The task "made" makes new notes and the like, "closing" closes apps and empties the
-Bin, "tabs" closes tabs in the browsers that are here, and "routines" saves some and runs them, also without it. The others
-are done by the screen model.
+Bin, "tabs" closes tabs in the browsers that are here, and "routines" saves some and runs them, and "followups" makes
+requests that go on from each other, all without it. The others are done by the screen model.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import faulthandler
 import io
 import json
 import platform
+import re
 import subprocess
 import sys
 import threading
@@ -28,7 +29,7 @@ import Quartz
 from Foundation import NSURL, NSFileManager
 from PIL import Image
 
-from tillu import config, routines
+from tillu import config, followups, routines
 from tillu.agent import Agent
 from tillu.llm import Ollama
 from tillu.mac import ax, permissions, windows
@@ -345,17 +346,80 @@ def tabs_of(browser, pages):
     driver.quit_app(browser)
 
 
-def heard():
-    """Are the names of routines, and what they do, understood when they are spoken? With the name first, as you say it."""
+def spoken(phrases):
+    """What is heard when these are said with the name first, by three voices: (voice, phrase, text)."""
     import numpy as np
 
     from tillu.voice import RATE, Speech
 
-    agent.routines.put("morning", ["open Notes"])
-    agent.routines.put("deep work", ["open TextEdit"])
     speech = Speech(cfg.whisper_model, cfg.language, cfg.accurate, agent.makes_sense, [], driver.apps)
     speech.load()
-    quiet, right, wrong = np.zeros(RATE, "float32"), 0, []
+    quiet = np.zeros(RATE, "float32")
+    for voice in ("Samantha", "Daniel", "Rishi"):
+        for said in phrases:
+            subprocess.run(["say", "-v", voice, "-o", "/tmp/say.wav", "--data-format=LEI16@16000", f"Tillu, {said}"],
+                           check=True, timeout=60)
+            raw = Path("/tmp/say.wav").read_bytes()
+            sound = np.frombuffer(raw[raw.index(b"data") + 8:], "<i2").astype("float32") / 32768
+            yield voice, said, speech.request(np.concatenate([quiet, sound, quiet])) or ""
+
+
+def going_on():
+    """One request after the other, each of which goes on from the last. Then the same by voice."""
+    def say(request, passed):
+        @check(request)
+        def _():
+            t = time.monotonic()
+            r = agent.run(request)
+            took = time.monotonic() - t
+            time.sleep(1)
+            return r.ok and bool(passed(r)), f"{r.text} {took:.1f} s, {driver.front()[0]} in front"
+
+    past_the_welcome("Notes", "Reminders")
+    for app in ("Stickies", "Notes", "TextEdit"):
+        agent.run(f"close {app}")
+    front_page()
+    say("Open Notes", lambda r: driver.front()[0] == "Notes")
+    say("No, I meant sticky notes", lambda r: driver.front()[0] == "Stickies")
+    say("And TextEdit", lambda r: driver.front()[0] == "TextEdit")
+    say("Now close it", lambda r: not is_open("TextEdit"))
+    say("Open it again", lambda r: driver.front()[0] == "TextEdit")
+    say("Set a timer for 5 minutes", lambda r: "5 minutes" in r.text)
+    say("Make it 10", lambda r: "10 minutes" in r.text)
+    say("Cancel it", lambda r: "cancelled" in r.text)
+    say("Remind me to water the plants", in_app("Reminders", "water the plants"))
+    say("Tomorrow at 6 pm", lambda r: "off tomorrow at 6:00" in r.text.replace("\u202f", " ") and "still there" in r.text)
+    picture("reminders", Image.open(io.BytesIO(driver.frame().image)))
+    say("What did you just do?", lambda r: "tomorrow at 6 pm" in r.text.lower())
+    three = ("Notes", "Stickies", "TextEdit")
+    say("Close Notes, sticky notes and TextEdit", lambda r: not any(map(is_open, three)))
+    say("Open Notes, sticky notes and TextEdit", lambda r: all(map(is_open, three)))
+
+    have = driver.apps()
+    right, wrong = 0, []
+    phrases = {"no, I meant Notes": ("open Mail", "open notes"), "and Notes": ("open Mail", "open notes"),
+               "now close it": ("open Mail", "close mail"), "do it again": ("open Mail", "open mail"),
+               "what did you just do": ("open Mail", "tell"), "no, that's wrong": ("open Mail", "ask"),
+               "make it ten": ("set a timer for 5 minutes", "set a timer for (10|ten) minutes"),
+               "cancel it": ("set a timer for 5 minutes", "cancel the timer"),
+               "a bit more": ("turn the volume down", "turn the volume down"),
+               "no, at seven": ("remind me to call mom tomorrow at 6", "remind me to call mom tomorrow at (7|seven)"),
+               "no, jazz": ("search YouTube for lofi beats", "search youtube for jazz")}
+    for voice, said, text in spoken(phrases):
+        first, wanted = phrases[said]
+        found = followups.complete(text, followups.Past(first, app="Mail", before="Safari"), have, "Mail")
+        got = (found.request or found.how).lower() if found else text
+        fits = re.fullmatch(wanted, got) is not None
+        right += fits
+        wrong += [] if fits else [f"{voice}: {said!r} was heard as {text!r}, so {got!r}"]
+    result("follow-ups by voice", right >= 0.85 * 3 * len(phrases), f"{right} of {3 * len(phrases)} right. {wrong}")
+
+
+def heard():
+    """Are the names of routines, and what they do, understood when they are spoken?"""
+    agent.routines.put("morning", ["open Notes"])
+    agent.routines.put("deep work", ["open TextEdit"])
+    right, wrong = 0, []
     phrases = {"when I say evening, open Safari, Notes and Stickies": ("define", "evening", 3),
                "when I say movie time, open YouTube and turn on dark mode": ("define", "movie time", 2),
                "create a routine called focus that opens Obsidian and Calendar": ("define", "focus", 2),
@@ -365,18 +429,12 @@ def heard():
                "deep work": ("run", "deep work", 0), "what routines do I have": ("list", "", 0),
                "add Stickies to my morning routine": ("add", "morning", 0),
                "delete the deep work routine": ("delete", "deep work", 0)}
-    for voice in ("Samantha", "Daniel", "Rishi"):
-        for said, want in phrases.items():
-            subprocess.run(["say", "-v", voice, "-o", "/tmp/say.wav", "--data-format=LEI16@16000", f"Tillu, {said}"],
-                           check=True, timeout=60)
-            raw = Path("/tmp/say.wav").read_bytes()
-            sound = np.frombuffer(raw[raw.index(b"data") + 8:], "<i2").astype("float32") / 32768
-            text = speech.request(np.concatenate([quiet, sound, quiet]))
-            c = routines.understand(text or "", agent.routines.names())
-            steps = routines.split(c.text, agent._knows) if c and c.what == "define" else []
-            got = c and (c.what, c.name, len(steps))
-            right += got == want
-            wrong += [] if got == want else [f"{voice}: {said!r} was heard as {text!r}"]
+    for voice, said, text in spoken(phrases):
+        c = routines.understand(text, agent.routines.names())
+        steps = routines.split(c.text, agent._knows) if c and c.what == "define" else []
+        got = c and (c.what, c.name, len(steps))
+        right += got == phrases[said]
+        wrong += [] if got == phrases[said] else [f"{voice}: {said!r} was heard as {text!r}"]
     result("routines by voice", right >= 0.85 * 3 * len(phrases), f"{right} of {3 * len(phrases)} right. {wrong}")
 
 
@@ -452,8 +510,9 @@ def replay():
     agent.routines.path.unlink()
 
 
-def made():
-    for app in ("Notes", "Reminders", "Calendar"):  # the first time, these say hello and ask things
+def past_the_welcome(*names):
+    """The first time, these say hello and ask things."""
+    for app in names:
         driver.open_app(app)
         for n in range(4):
             time.sleep(2)
@@ -464,6 +523,10 @@ def made():
             if next_:
                 driver.click(*next_.rect.center)
         picture(f"first-{app}", Image.open(io.BytesIO(driver.frame().image)))
+
+
+def made():
+    past_the_welcome("Notes", "Reminders", "Calendar")
     for n, (request, passed) in enumerate(MADE.items()):
         front_page()
 
@@ -508,6 +571,8 @@ for each in names or [None]:
         closing()
     elif each == "tabs":
         tabs_closed()
+    elif each == "followups":
+        going_on()
     elif each == "routines":
         replay()
         heard()

@@ -11,7 +11,23 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import apps, longtext, making, prompt, questions, quick, routines, safety, sight, sums, switches, tabs, video, web
+from . import (
+    apps,
+    followups,
+    longtext,
+    making,
+    prompt,
+    questions,
+    quick,
+    routines,
+    safety,
+    sight,
+    sums,
+    switches,
+    tabs,
+    video,
+    web,
+)
 from .actions import ACT_SCHEMA, GUIDE_SCHEMA, MERGE_SCHEMA, Action, parse, pick_schema
 from .config import Config
 from .driver import UI, Driver, Element, Frame, NoControl, Rect
@@ -146,6 +162,9 @@ class Agent:
         self._whole = ""  # this request with all that Tillu asked for, "" for a mere question
         self._recent: list[tuple[float, str]] = []  # what was done lately, for "save this as morning"
         self._left: tuple[str, list[str]] | None = None  # a routine that was stopped, and what it still has to do
+        self._past: followups.Past | None = None  # the last request, which "make it 10" goes on from
+        self._past_until = 0.0
+        self._asked_the_way = False
         self._log = None
 
     # --- control ---
@@ -177,14 +196,82 @@ class Agent:
         self._cancel.clear()
         self.stop_reason = ""
         amending, self._amend_until = time.monotonic() < self._amend_until, 0.0
-        result = None if guide else self._about_routines(request)
+        before, self._whole, self._asked_the_way = self.driver.front()[0], "", False
+        found, result = None, None if guide else self._about_routines(request)
+        changes = amending and self.last  # a task that was cut short, and the model works the change into it
+        if result is None and not guide and not changes and (found := self._follow_up(request)):
+            result = self._complete(request, found)  # else it is `_whole` now, the full request
+            request, sure = self._whole or request, True
+            result = result or self._about_routines(request)  # "again"
         if result is None:
             self._left = None
-            result = self._one(request, guide, sure, amending)
+            several = None if guide or amending else self._several(request)
+            result = self._run_all("", several) if several else self._one(request, guide, sure, amending)
+            self._whole = request if several else self._whole
             if result.ok and self._whole:
-                self._recent = [*self._recent, (time.monotonic(), self._whole)][-routines.MOST:]
+                kept = self._recent[:-1] if found and found.instead else self._recent
+                self._recent = [*kept, (time.monotonic(), self._whole)][-routines.MOST:]
+            result = self._first_stays(request, found, result)
+        if self._whole or self._asked_the_way:
+            there = self.driver.front()[0]
+            self._past = followups.Past(self._whole or request, result.text, there, before, self._asked_the_way)
+            self._past_until = time.monotonic() + followups.LASTS
         self.ui.finished(result.text, result.ok)
         return result
+
+    # --- follow-ups ---
+
+    def _follow_up(self, request: str) -> followups.Found | None:
+        """What the request means after the last one, None when it is complete by itself."""
+        if self._past is None or time.monotonic() > self._past_until:
+            return None
+        return followups.complete(request, self._past, self.driver.apps(), self.driver.front()[0])
+
+    def _complete(self, request: str, found: followups.Found) -> Result | None:
+        """Put the full request into `_whole`. A result when there is nothing more to do."""
+        past, whole, have = self._past, found.request, self.driver.apps()
+
+        def work(_steps: list[str]) -> Result:
+            nonlocal whole
+            if found.how == "nothing":
+                return Result(True, "You're welcome." if re.search(r"\bthank", request, re.I) else "OK.")
+            if found.how == "tell":
+                return Result(True, f"You asked: “{past.request}”. {past.said}")
+            said = request
+            if found.how == "ask":
+                answer = self._ask("What did you mean?")
+                again = followups.complete(f"no, {answer}", past, have, self.driver.front()[0]) if answer else None
+                if again is None or again.how in {"ask", "nothing", "tell"}:
+                    raise Unanswered
+                whole, said = again.request, f"no, {answer}"
+            if not whole:
+                self.ui.status("Thinking…")
+                both = f'"{past.request}", then "{said}"'
+                raw = self.llm.chat(prompt.FOLLOW, both, None, MERGE_SCHEMA, self._cancel.is_set)
+                whole = str(raw.get("request", "")).strip() or said
+            self._write(after=past.request, whole=whole)
+            self.ui.status(f"“{whole}”")
+            return Result(True, "")
+
+        result = self._attempt(request, work)
+        self._whole = whole if result.ok and not result.text else ""
+        return None if self._whole else result
+
+    def _first_stays(self, request: str, found: followups.Found | None, result: Result) -> Result:
+        """A corrected note or reminder is a new one, so say that the first is still there."""
+        have = self.driver.apps()
+        old = making.new(self._past.request, have) if found and found.instead and result.ok else None
+        if old is None or making.new(request, have) is None:
+            return result
+        return replace(result, text=f"{result.text} The first {old.what} is still there.")
+
+    def _several(self, request: str) -> list[str] | None:
+        """ "Open Chrome, Obsidian and Gmail" as the single requests, when none of them needs a look at the screen."""
+        if self._knows(request):
+            return None
+        steps, have = routines.split(request, self._knows), self.driver.apps()
+        plain = all(self._knows(s) and self._on_its_own(s) and not making.new(s, have) for s in steps)
+        return steps if len(steps) > 1 and plain else None
 
     def _one(self, request: str, guide: bool | None = None, sure: bool = True, amending: bool = False) -> Result:
         """Do a single request."""
@@ -269,7 +356,7 @@ class Agent:
             self._whole = ""
             return Result(True, total)
         if guide:
-            self._whole = ""
+            self._whole, self._asked_the_way = "", True
             return self._guide(request)
         if (want := video.asked(quick.normalise(request))) and (watched := self._watch(want, steps)):
             return watched
@@ -306,7 +393,9 @@ class Agent:
         except ValueError as e:
             return Result(False, str(e))
         if command.what == "run":
-            return self._run_all(command.name, self._unfold(command.name, every))
+            result = self._run_all(command.name, self._unfold(command.name, every))
+            self._whole = command.name
+            return result
         meant_else = False
 
         def work(_steps: list[str]) -> Result:
@@ -331,12 +420,13 @@ class Agent:
 
     def _run_all(self, name: str, steps: list[str]) -> Result:
         """One request after the other. When one fails, those that build on it are left out and the others still done."""
-        self._left, failed, broken = None, [], False
+        self._left, failed, broken, said = None, [], False, []
+        title = f"{name.capitalize()}, " if name else ""
         for n, step in enumerate(steps):
             if broken and not self._on_its_own(step):
                 failed.append(f"{step}: left out")
                 continue
-            self.ui.status(f"{name.capitalize()}, {n + 1} of {len(steps)}: {step}")
+            self.ui.status(f"{title}{n + 1} of {len(steps)}: {step}")
             before = self.last
             result = self._one(step)
             if result.refused:
@@ -346,12 +436,13 @@ class Agent:
                 self._left = name, [again, *steps[n + 1:]] if not result.ok else steps[n + 1:]
                 return Result(False, self.stop_reason or result.text, stopped=True)
             broken = not result.ok
+            said.append(result.text.rstrip(".") + ".")
             if broken:
                 failed.append(f"{step}: {result.text}")
         if failed:
             done = f"{len(steps) - len(failed)} of {len(steps)} done"
-            return Result(False, "\n".join([f"{name.capitalize()}: {done}. Not done:", *failed]))
-        return Result(True, f"{name.capitalize()} is done.")
+            return Result(False, "\n".join([f"{name.capitalize() + ': ' if name else ''}{done}. Not done:", *failed]))
+        return Result(True, f"{name.capitalize()} is done." if name else " ".join(said))
 
     def _on_its_own(self, request: str) -> bool:
         """Does it say where, or does it need what the request before it has opened?"""
@@ -364,7 +455,7 @@ class Agent:
 
     def _knows(self, request: str) -> bool:
         """Is this a whole command, which needs no model to be understood?"""
-        return self.makes_sense(request) == 2 or bool(apps.to_close(request, self.driver.apps())[0])
+        return self._score(request) == 2 or bool(apps.to_close(request, self.driver.apps())[0])
 
     def _keep(self, c: routines.Command, every: dict[str, list[str]]) -> Result | None:
         """Everything about routines but running them. None when it was not about a routine after all."""
@@ -488,7 +579,12 @@ class Agent:
         return self._save(c.name, [s for s in have if s not in out])
 
     def makes_sense(self, text: str) -> int:
-        """Score a request: 2 for a command that needs no model, 1 if it names an installed app, 0 otherwise."""
+        """Score what was heard: 2 for a command that needs no model, 1 if it names an installed app, 0 otherwise."""
+        if found := self._follow_up(text):
+            return 1 if found.how == "merge" else 2
+        return self._score(text)
+
+    def _score(self, text: str) -> int:
         have = self.driver.apps()
         action = quick.match(text)
         if action and action.text and action.kind in {"open_app", "quit_app"}:

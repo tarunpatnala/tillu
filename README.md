@@ -16,6 +16,7 @@ you. It runs entirely on your own Mac with open models: no account, no API key, 
 | "Tillu, add buy milk to this note" | Types it on a new line at the end |
 | "Tillu, turn the volume down" | Does it at once. Also mute, next song, brightness, dark mode, screenshot, lock, timers |
 | "Tillu, when I say morning, open Chrome, Obsidian and Gmail" | Saves a routine. "Tillu, morning" then opens all three |
+| "Tillu, set a timer for 5 minutes", then "Tillu, make it 10" | Goes on from what you said before, so you need not repeat it |
 | "Tillu, where do I change the battery settings?" | Points at the place and explains. Questions never click |
 | "Tillu, stop" | Stops whatever it is doing |
 
@@ -85,6 +86,21 @@ depend on it, and tells you which one failed. Risky steps still wait for your cl
 To change one, say "add Slack to my deep work routine", "remove the timer from my deep work routine", "rename …" or "delete …".
 "What routines do I have?" lists them. They are also in Tillu's menu, where *Edit…* opens
 [the file](docs/settings.md#routines) that holds them.
+
+### Follow-ups
+
+For five minutes, Tillu remembers your last request, so you can go on from it:
+
+| After | Say | Tillu does |
+|---|---|---|
+| "Open Chrome" | "No, I meant Safari", "and Notes", "now close it" | Opens Safari, opens Notes, closes Chrome |
+| "Set a timer for 5 minutes" | "Make it 10", "cancel it" | Sets it to 10 minutes, cancels it |
+| "Remind me to call mom tomorrow at 6 pm" | "No, at 7", "and buy milk" | Makes one for 7, makes another one |
+| "Search YouTube for lofi beats" | "No, jazz", "in Chrome", "the second one" | Searches again, there, opens the second result |
+| Anything | "Again", "no", "what did you just do?" | Does it again, asks what you meant, tells you |
+
+It shows the full request as it understood it, such as “set a timer for 10 minutes”. A request that is complete by itself is
+never changed.
 
 ### Good to know
 
