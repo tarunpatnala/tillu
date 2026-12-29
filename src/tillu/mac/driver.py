@@ -248,13 +248,23 @@ class MacDriver:
             name = str(app.localizedName())
             if name.lower() in web.BROWSERS and browser.lower() in name.lower() and ax.trusted():
                 found += [Tab(title, name, shown, window, element)
-                          for title, shown, window, element in ax.tabs(app.processIdentifier(), name == "Safari")]
+                          for title, shown, window, element in self._tabs_of(int(app.processIdentifier()), name)]
         return found
+
+    @staticmethod
+    def _tabs_of(pid: int, browser: str) -> list[tuple]:
+        """A browser that is busy says for a moment that it has none."""
+        for _ in range(4):
+            if there := ax.tabs(pid, alone=browser == "Safari"):
+                return there
+            time.sleep(0.3)
+        return []
 
     def close_tab(self, tab: Tab) -> str:
         pid = next((int(a.processIdentifier()) for a in self._regular() if a.localizedName() == tab.app), None)
-        alone = tab.app == "Safari"
-        there = ax.tabs(pid, alone) if pid else []
+        there = self._tabs_of(pid, tab.app) if pid else []
+        if not there:
+            return f"{tab.app} does not tell which tabs it has"
         # Closing one tab can give the others new elements, and Chrome adds to a title how much memory the tab uses.
         now = next((t for t in there if tab.element is not None and t[3] == tab.element), None) or next(
             (t for t in there if (brief(t[0]), t[2]) == (brief(tab.title), tab.window)), None)
@@ -266,7 +276,7 @@ class MacDriver:
             ax.show_tab(pid, element, window)
             for _ in range(20):  # the shortcut closes what is in front, so be sure that it is this one
                 time.sleep(0.1)
-                first = next((t for t in ax.tabs(pid, alone) if t[1]), None)
+                first = next((t for t in self._tabs_of(pid, tab.app) if t[1]), None)
                 if first is not None and first[2:] == (0, element) and self.front()[0] == tab.app:
                     break
             else:
@@ -274,7 +284,8 @@ class MacDriver:
             self.press(["cmd", "w"])
         for _ in range(30):
             time.sleep(0.1)
-            if len(ax.tabs(pid, alone)) < len(there):
+            left = ax.tabs(pid, alone=tab.app == "Safari")
+            if len(left) < len(there) and (left or len(there) == 1):
                 return ""
         return "it may be asking whether to leave the page"
 

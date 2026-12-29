@@ -103,7 +103,7 @@ _VERBS = ("open|close|quit|start|launch|go to|visit|play|pause|search|look up|fi
 # These begin a request of their own. The others may go on with it: "go to YouTube and play lofi".
 _ANEW = re.compile(r"(?:please )?(?:open|close|quit|start|launch|go to|visit|turn|switch|set|create|make|mute|unmute|lock"
                    r"|empty|take|remind|run)\b", re.I)
-_STARTS = re.compile(rf"(?:please )?(?:{_VERBS})\b", re.I)
+STARTS = re.compile(rf"(?:please )?(?:{_VERBS})\b", re.I)
 _GO = re.compile(r"(?:please )?go to\b", re.I)
 _THERE = re.compile(r"(?:please )?(?:open|start|launch|go to|visit|switch to)\b", re.I)
 _YOU = r"(?:you (?:should|have to|need to|must) |i want you to |please |then )*"
@@ -218,7 +218,7 @@ def split(text: str, is_command: Callable[[str], bool]) -> list[str]:
             begins = [k for k in range(n + 2, end, 2) if _ANEW.match(pieces[k])]
             if begins and not (begins == [n + 2] and _in_browser(pieces[n], pieces[n + 2])):
                 continue
-            if not _STARTS.match(whole) and verb and is_command(f"{verb} {whole}"):
+            if not STARTS.match(whole) and verb and is_command(f"{verb} {whole}"):
                 whole = f"{verb} {whole}"
             elif not is_command(whole):
                 continue
@@ -226,13 +226,13 @@ def split(text: str, is_command: Callable[[str], bool]) -> list[str]:
             break
         else:
             end, whole = n + 1, pieces[n].strip()
-            goes_on = not _STARTS.match(whole) or steps and _THERE.match(steps[-1]) and (
+            goes_on = not STARTS.match(whole) or steps and _THERE.match(steps[-1]) and (
                 not _ANEW.match(whole) or _GO.match(whole))  # "go to the general channel" of the app just opened
             if steps and goes_on:
                 steps[-1] += f"{pieces[n - 1]}{whole}"
             else:
                 steps.append(whole)
-        if started := _STARTS.match(steps[-1]):
+        if started := STARTS.match(steps[-1]):
             verb = re.sub(r"^please ", "", started[0], flags=re.I)
         n = end + 1
     return [s for s in steps if s]

@@ -41,6 +41,18 @@ Examples
 "Email Sam the report", then "and copy in Jo": Email Sam the report and copy in Jo
 "Play some jazz", then "close this window": Close this window"""
 
+FOLLOW = """A Mac user gave a request, and it was done. Now the user says something that goes on from it. Write what the user wants now as one short, complete command that makes sense without the first request.
+- A correction ("no, ...", "actually ...", "... instead") is the first request again, with the corrected part in it.
+- An addition ("and ...", "also ...", "... too") is only what is new, because the first request is done already.
+- Use the user's own words, and make nothing up.
+Examples
+"Email Sam the report", then "no, to Jo": Email Jo the report
+"Play some jazz on Spotify", then "and turn it up": Turn the volume up
+"Take a screenshot", then "and send it to Sam": Send the screenshot to Sam
+"Add milk to the shopping list", then "no, oat milk": Add oat milk to the shopping list
+"Write an email to Sam about the trip", then "also mention the hotel": Mention the hotel in the email to Sam
+"Where do I change the wallpaper?", then "do it for me": Change the wallpaper"""
+
 PICK = """You choose the Mac app in which a user's request is to be carried out. Reply with one JSON object: "app" is one name from the list of installed apps.
 - A new note, message, e-mail, event, reminder, timer or calculation belongs in the app made for that, whatever is open now.
 - Looking something up, booking and ordering belong in the browser.
