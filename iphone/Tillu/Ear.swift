@@ -1,4 +1,4 @@
-import AVFoundation
+import AVFAudio
 import Speech
 import TilluKit
 
@@ -19,7 +19,7 @@ struct Trouble: LocalizedError {
 /// Writes down what is said, only on this phone. Sound is neither stored nor sent.
 @MainActor
 final class Ear {
-    private let engine = AVAudioEngine()
+    private let sound: Sound
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
 
@@ -30,19 +30,24 @@ final class Ear {
     /// While it waits for its name it begins anew after this long, because what is written down keeps growing.
     private let renew: Duration = .seconds(50)
 
+    init(_ sound: Sound) { self.sound = sound }
+
     /// Has the user allowed it before? Asking belongs to the button, and not to opening the app.
     var mayListen: Bool {
         AVAudioApplication.shared.recordPermission == .granted && SFSpeechRecognizer.authorizationStatus() == .authorized
     }
 
+    /// Stop writing down. The microphone stays open for the next sentence, until `close`.
     func stop() {
-        guard request != nil || engine.isRunning else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        sound.pause()
         request?.endAudio()
         task?.cancel()
         (request, task) = (nil, nil)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    func close() {
+        stop()
+        sound.close()
     }
 
     /// The sentence that is said now, or with `named` the one after its name. nil when there was none.
@@ -52,29 +57,21 @@ final class Ear {
         guard let recogniser = Self.recogniser() else {
             throw Trouble("This iPhone cannot write speech down by itself yet. Turn on Dictation in Settings > General > Keyboard, and wait for its download.")
         }
-        let audio = AVAudioSession.sharedInstance()
-        // Waiting for its name must not make your music quieter. Listening to a request may.
-        try audio.setCategory(.playAndRecord, options: [named ? .mixWithOthers : .duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
-        try audio.setActive(true, options: .notifyOthersOnDeactivation)
-
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         request.contextualStrings = ["Tillu", "Hey Tillu"] + words.prefix(90)
         self.request = request
-
-        let level = Level()
-        let input = engine.inputNode
-        input.removeTap(onBus: 0)
-        Self.tap(input, into: request, level)
-        engine.prepare()
-        try engine.start()
+        defer { if self.request === request { stop() } }  // someone else may be listening by now
+        try await sound.listen(into: request)
+        try Task.checkCancellation()
 
         let heard = Heard()
         task = recogniser.recognitionTask(with: request) { @Sendable result, error in
-            if let result { heard.set(result.bestTranscription.formattedString, over: result.isFinal) } else if let error { heard.end(error as NSError) }
+            if let result {
+                heard.add(result.bestTranscription.formattedString, pause: result.speechRecognitionMetadata != nil, over: result.isFinal)
+            } else if let error { heard.end(error as NSError) }
         }
-        defer { stop() }
 
         let clock = ContinuousClock()
         let began = clock.now
@@ -83,7 +80,8 @@ final class Ear {
             try await Task.sleep(for: .milliseconds(80))
             let (text, over) = heard.now
             if text != last { (last, changed) = (text, clock.now) }
-            progress(text, level.value)
+            progress(text, sound.level)
+            if sound.isLost { try await sound.listen(into: request) }  // headphones came or went
             if over, text.isEmpty, let why = heard.trouble { throw Trouble("iOS could not write down what you said: \(why.localizedDescription) (\(why.code))") }
             let said = named ? Name.after(text) : text
             let still = clock.now - changed
@@ -107,35 +105,22 @@ final class Ear {
             .filter { $0.language.languageCode?.identifier == "en" }.lazy.compactMap(SFSpeechRecognizer.init(locale:))
             .first { $0.supportsOnDeviceRecognition && $0.isAvailable }
     }
-
-    /// Outside of the main actor, because sound arrives on a thread of its own.
-    nonisolated private static func tap(_ input: AVAudioInputNode, into request: SFSpeechAudioBufferRecognitionRequest, _ level: Level) {
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
-            request.append(buffer)
-            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
-            var sum: Float = 0
-            for n in 0..<Int(buffer.frameLength) { sum += samples[n] * samples[n] }
-            level.value = min(1, (sum / Float(buffer.frameLength)).squareRoot() * 14)
-        }
-    }
 }
 
-/// The loudness and the words come from other threads.
-private final class Level: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: Float = 0
-    var value: Float {
-        get { lock.withLock { stored } }
-        set { lock.withLock { stored = newValue } }
-    }
-}
-
+/// The words come from another thread.
 private final class Heard: @unchecked Sendable {
     private let lock = NSLock()
-    private var (text, over) = ("", false)
+    private var (said, over) = (Transcript(), false)
     private var error: NSError?
-    var now: (String, Bool) { lock.withLock { (text, over) } }
-    func set(_ new: String, over: Bool) { lock.withLock { (text, self.over) = (new, over) } }
+    var now: (String, Bool) { lock.withLock { (said.text, over) } }
+
+    func add(_ text: String, pause: Bool, over: Bool) {
+        lock.withLock {
+            said.hear(text, pause: pause)
+            self.over = over
+        }
+    }
+
     func end(_ why: NSError) { lock.withLock { (over, error) = (true, why) } }
     /// Not when nobody spoke (1110), or when it was stopped (216, 301).
     var trouble: NSError? { lock.withLock { error.flatMap { [1110, 216, 301].contains($0.code) ? nil : $0 } } }
