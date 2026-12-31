@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Tillu sets the timers and alarms that you ask for.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Tillu adds the events that you ask for, and changes them when you correct yourself.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Tillu adds the reminders that you ask for, and changes them when you correct yourself.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>tillu</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tillu</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

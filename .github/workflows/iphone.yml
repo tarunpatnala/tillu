@@ -1,0 +1,38 @@
+# The rules on Linux with each change to the iPhone app, and the app itself in the simulator.
+name: iPhone
+on:
+  push:
+    branches: [main]
+    paths: ["iphone/**", ".github/workflows/iphone.yml"]
+  pull_request:
+    paths: ["iphone/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    container: swift:6.3
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift test --package-path iphone/TilluKit
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: iphone
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          device=$(xcrun simctl list devices available | grep -oE 'iPhone 1[0-9] Pro \([0-9A-F-]{36}\)' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          echo "device=$device" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing -quiet -project Tillu.xcodeproj -scheme Tillu -destination "id=$device" -derivedDataPath /tmp/build CODE_SIGNING_ALLOWED=NO
+      - name: Use it in the simulator
+        run: |
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" /tmp/build/Build/Products/Debug-iphonesimulator/Tillu.app
+          for what in reminders calendar contacts media-library; do xcrun simctl privacy "$device" grant $what io.github.tarunpatnala.tillu; done
+          xcodebuild test-without-building -project Tillu.xcodeproj -scheme Tillu -destination "id=$device" -derivedDataPath /tmp/build | grep -E "^CHECK|^LINK|error:|Executed|SUCCEEDED|FAILED"; exit ${PIPESTATUS[0]}

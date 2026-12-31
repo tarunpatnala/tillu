@@ -141,6 +141,12 @@ Face.
 
 [How it was tested](docs/testing.md), with the numbers.
 
+## On your iPhone
+
+There is a [Tillu for iPhone](iphone/README.md) too: timers, alarms, reminders, calendar, calls, messages, directions and searches in
+other apps, all by voice and without a cloud. Apple does not let an iPhone app tap around in other apps, so it does less than
+this one.
+
 ## Development
 
 ```bash
