@@ -1,110 +1,41 @@
-# Installs and uses Tillu on a cloud Mac. Runs on demand from the Actions tab, or on a push to the "mac-check" branch.
 name: Mac check
-on:
-  workflow_dispatch:
-    inputs:
-      os:
-        description: xcode-27 is macOS 27, the others are macOS 26 and 15
-        type: choice
-        options: [xcode-27, macos-26, macos-15]
-        default: xcode-27
-  push:
-    branches: [mac-check]
-concurrency:
-  group: mac-check
-  cancel-in-progress: true
-permissions:
-  contents: read
+on: {push: {branches: [mac-check]}}
+concurrency: {group: "mac-check-${{ github.sha }}"}
+permissions: {contents: read}
 jobs:
-  mac:
-    runs-on: ${{ inputs.os || 'xcode-27' }}
-    timeout-minutes: 90
+  phone:
+    strategy: {fail-fast: false, matrix: {os: [macos-26, xcode-27]}}
+    name: phone ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: {run: {working-directory: iphone}}
     steps:
       - uses: actions/checkout@v5
-      - name: Install, with the 4B screen model
+      - run: |
+          sw_vers | head -2; xcodebuild -version; ls -d /Applications/Xcode*.app | tr '\n' ' '; echo; xcrun simctl list runtimes | grep iOS
+          xcrun simctl list devices available | grep -E "iPhone 1[678]( Pro)? \(|-- iOS" | tail -6
+      - name: Build
+        timeout-minutes: 15
         run: |
-          mkdir -p out
-          sw_vers | tee out/system.txt; sysctl -n machdep.cpu.brand_string hw.memsize | tee -a out/system.txt
-          # Keep the microphone prompt away until the end, because it would take the keyboard focus.
-          mkdir -p ~/.config/tillu && echo "listen = false" > ~/.config/tillu/config.toml
-          command -v uv || brew install uv
-          # Skip the question whether to open an app from the internet, because nobody is there to answer it.
-          brew install --cask ollama-app && sudo xattr -dr com.apple.quarantine /Applications/Ollama.app
-          yes | bash install.sh --model hf.co/mradermacher/Holo-3.1-4B-GGUF:Q4_K_M > out/install.txt 2>&1 || test ${PIPESTATUS[1]} = 0
-          tail -30 out/install.txt
-      - name: Unit tests
-        if: always()
-        run: uv run pytest -q 2>&1 | tail -30 | tee out/pytest.txt
-      - name: Use the Mac for real
-        if: always()
-        timeout-minutes: 4
+          D=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; k=sorted((k for k in d if __import__('re').search(r'iOS-\d+-\d+$', k) and any('iPhone' in x['name'] for x in d[k])), key=lambda k:[int(n) for n in k.split('iOS-')[1].split('-')]); p=[x for x in d[k[-1]] if 'iPhone' in x['name']]; print(next((x for x in p if x['name'].endswith('Pro')), p[0])['udid'])")
+          echo "DEVICE=$D" >> $GITHUB_ENV; xcrun simctl boot $D || true
+          set -o pipefail; xcodebuild build-for-testing -project Tillu.xcodeproj -scheme Tillu -destination "id=$D" -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/build.txt | grep -E "error|warning: .*(deprecated|unused|never|sendable|isolat)|BUILD|SUCCEEDED|FAILED" | sort -u | head -60
+      - name: Use it
+        timeout-minutes: 22
         run: |
-          set -o pipefail
-          pkill -x Tillu || true
-          defaults write -g NSAutomaticSpellingCorrectionEnabled -bool false
-          uv run --no-dev python evals/mac_check.py out 2>&1 | tee out/mac.txt
-      - name: A real task with the real model
-        if: always()
-        timeout-minutes: 8
-        run: |
-          echo hello > /tmp/note.txt; open -a TextEdit /tmp/note.txt; sleep 3
-          (sleep 400; pkill -INT -f "tillu do") &
-          (for i in $(seq 9); do sleep 40; screencapture -x out/task-$i.png; done) &
-          { time yes | PYTHONUNBUFFERED=1 uv run --no-dev tillu do "In TextEdit, choose Make Rich Text from the Format menu"; } 2>&1 | tee out/task.txt
-          screencapture -x out/task.png; cat ~/Library/Logs/Tillu/2*.jsonl | tee -a out/task.txt
-      - name: Chrome and Obsidian
-        if: always()
-        timeout-minutes: 20
-        run: |
-          set -o pipefail
-          defaults delete com.apple.TextEdit 2>/dev/null || true
-          ls /Applications | grep -iE "chrome|obsidian" || true
-          brew install --cask obsidian 2>&1 | tail -3
-          # Skip the first-launch confirmation.
-          sudo xattr -dr com.apple.quarantine /Applications/Obsidian.app "/Applications/Google Chrome.app" || true
-          pkill -x Tillu || true
-          uv run --no-dev python evals/mac_apps.py out 2>&1 | tee out/apps.txt || bad=1
-          uv run --no-dev python evals/mac_apps.py out --model 2>&1 | tee out/apps-model.txt || bad=1
-          tail -n 40 $(ls -t ~/Library/Logs/Tillu/2*.jsonl | head -1) > out/apps-model.jsonl
-          exit ${bad:-0}
-      - name: Volume, dark mode, dictation and login
-        if: always()
-        timeout-minutes: 6
-        run: |
-          set -o pipefail
-          uv run --no-dev python evals/mac_system.py out 2>&1 | tee out/system-checks.txt
-      - name: Clicks, and staying in the app that was asked for
-        if: always()
-        timeout-minutes: 6
-        run: uv run --no-dev python evals/mac_new.py out 2>&1 | tee out/new.txt | cut -c1-600; exit ${PIPESTATUS[0]}
-      - name: Ask aloud and hear the answer
-        if: always()
-        timeout-minutes: 8
-        run: uv run --no-dev python evals/mac_talk.py out 2>&1 | tee out/talk.txt | cut -c1-600; exit ${PIPESTATUS[0]}
-      - name: Close one tab and no other, in each browser
-        if: always()
-        timeout-minutes: 12
-        run: |
-          sudo xattr -dr com.apple.quarantine /Applications/*.app || true  # skips the question at the first launch
-          uv run --no-dev python evals/mac_new.py out tabs 2>&1 | tee out/tabs.txt | cut -c1-600; exit ${PIPESTATUS[0]}
-      - name: Save and run routines, and understand them when spoken
-        if: always()
-        timeout-minutes: 8
-        run: uv run --no-dev python evals/mac_new.py out routines 2>&1 | tee out/routines.txt | cut -c1-600; exit ${PIPESTATUS[0]}
-      - name: New requests with the real model, from another app
-        if: always()
-        timeout-minutes: 35
-        run: uv run --no-dev python evals/mac_new.py out sticky note reminder sum 2>&1 | tee out/new-model.txt | cut -c1-600; exit ${PIPESTATUS[0]}
-      - name: The app itself
-        if: always()
-        run: |
-          sed -i "" /listen/d ~/.config/tillu/config.toml; pkill -x Tillu || true; sleep 1; open ~/Applications/Tillu.app; sleep 8
-          { codesign -dv ~/Applications/Tillu.app; pgrep -fl Tillu; cat ~/Library/Logs/Tillu/app.log; } 2>&1 | tee out/app.txt
-          screencapture -x out/app.png || true
-      - name: Keep the screenshots and logs
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: mac-check
-          path: out
-          retention-days: 14
+          APP=$(ls -d /tmp/dd/Build/Products/Debug-iphonesimulator/Tillu.app); xcrun simctl bootstatus $DEVICE | tail -1; xcrun simctl install $DEVICE $APP
+          for s in reminders calendar contacts media-library; do xcrun simctl privacy $DEVICE grant $s io.github.tarunpatnala.tillu || true; done
+          set +e; xcodebuild test-without-building -project Tillu.xcodeproj -scheme Tillu -destination "id=$DEVICE" -derivedDataPath /tmp/dd -only-testing:TilluUITests/TilluUITests/testTheMicrophone -only-testing:TilluUITests/TilluUITests/testTalking -only-testing:TilluUITests/TilluUITests/testRoutinesAndLimits -resultBundlePath /tmp/r.xcresult 2>&1 | tee /tmp/test.txt | grep -E "^CHECK|^LINK|^ASKS|error:|Test Case.*(passed|failed)|Executed|SUCCEEDED|FAILED" ; r=${PIPESTATUS[0]}
+          echo "CHECK complaints about the main thread: $(xcrun simctl spawn $DEVICE log show --last 15m --style compact --predicate 'process == "Tillu" AND eventMessage CONTAINS "UI unresponsiveness"' 2>/dev/null | grep -c 'unresponsiveness')"
+          xcrun simctl spawn $DEVICE log show --last 15m --style compact --predicate 'process == "Tillu" AND (messageType == error OR messageType == fault)' 2>/dev/null | cut -c1-230 | sort -u -k5 | grep -iE "audio|speech|sandbox|session|crash" | head -12 | sed 's/^/LINK /'
+          xcrun xcresulttool export attachments --path /tmp/r.xcresult --output-path /tmp/shots >/dev/null 2>&1
+          python3 - <<'P'
+          import json, base64, subprocess, pathlib
+          for t in json.load(open('/tmp/shots/manifest.json')):
+              for a in t.get('attachments', []):
+                  n = a.get('suggestedHumanReadableName', 'x').split('_')[0]
+                  if not n[:1].isdigit(): continue
+                  subprocess.run(['sips','-Z','900','-s','format','jpeg','/tmp/shots/'+a['exportedFileName'],'--out','/tmp/s.jpg'], capture_output=True)
+                  print('PICTURE', n, base64.b64encode(pathlib.Path('/tmp/s.jpg').read_bytes()).decode(), flush=True)
+          P
+          exit $r

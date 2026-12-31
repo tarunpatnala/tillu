@@ -16,6 +16,28 @@ public enum Name {
     }
 }
 
+/// What was said since listening began. iOS sometimes starts its text anew after a pause, so "Tillu" and what follows it
+/// would never stand in the same one.
+public struct Transcript: Sendable {
+    private var before = ""
+    private var now = ""
+    private var paused = false
+
+    public init() {}
+
+    public var text: String { [before, now].filter { !$0.isEmpty }.joined(separator: " ") }
+
+    /// `pause` is set when iOS says that a sentence is over.
+    public mutating func hear(_ new: String, pause: Bool = false) {
+        guard !new.isEmpty else { return paused = paused || pause }  // no correction of what was there
+        let words = { (text: String) in Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }) }
+        let goesOn = new.lowercased().hasPrefix(now.lowercased())
+        let anew = !now.isEmpty && !goesOn && words(new).isDisjoint(with: words(now)) && (paused || new.count < now.count)
+        if anew { before = text }
+        (now, paused) = (new, pause)
+    }
+}
+
 /// Someone in the user's contacts.
 public struct Person: Equatable, Identifiable {
     public let id: String

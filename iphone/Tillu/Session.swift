@@ -21,11 +21,16 @@ final class Session {
     private(set) var level: Float = 0
     /// Choices for the question that is open, such as two people called Sam.
     private(set) var choices: [String] = []
-    var settings: Settings { didSet { settings.save() } }
+    var settings: Settings {
+        didSet {
+            settings.save()
+            if settings.listensForName != oldValue.listensForName { stop() }
+        }
+    }
     var talk: Talk { didSet { Store.save(talk, as: "talk") } }
 
-    @ObservationIgnored private let ear = Ear()
-    @ObservationIgnored private let voice = Voice()
+    @ObservationIgnored private let ear: Ear
+    @ObservationIgnored private let voice: Voice
     @ObservationIgnored private let brain = Brain()
     @ObservationIgnored private lazy var hands = Hands(session: self)
     @ObservationIgnored private var answer: CheckedContinuation<String?, Never>?
@@ -42,6 +47,8 @@ final class Session {
             Store.save(quiet, as: "settings")
         }
         #endif
+        let sound = Sound()
+        (ear, voice) = (Ear(sound), Voice(sound))
         settings = Settings.load()
         talk = Store.load("talk") ?? Talk()
     }
@@ -73,15 +80,17 @@ final class Session {
         inFront = now
         if now { waitForName() } else {
             hearingTask?.cancel()
-            ear.stop()
+            voice.hush()
+            ear.close()
             if state != .thinking { state = .resting }
             (hearing, level) = ("", 0)
         }
     }
 
-    /// With "Listen for Tillu" on, it hears its name for as long as it is open.
+    /// With "Listen for Tillu" on, it hears its name for as long as it is open. Otherwise it lets go of the microphone.
     func waitForName() {
-        guard settings.listensForName, inFront, state == .resting, ear.mayListen else { return }
+        guard state == .resting else { return }
+        guard settings.listensForName, inFront, ear.mayListen else { return ear.close() }
         hear(named: true)
     }
 
@@ -93,6 +102,7 @@ final class Session {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             guard !Task.isCancelled else { return }
+            let began = ContinuousClock.now
             do {
                 let heard = try await ear.hear(named: named, words: Places.all.map(\.name) + talk.shortcuts + talk.routines.keys) { text, level in
                     self.level = level
@@ -101,13 +111,23 @@ final class Session {
                 }
                 guard !Task.isCancelled else { return }
                 (hearing, level, state, misses) = ("", 0, .resting, 0)
-                if let heard, !heard.isEmpty { submit(heard) } else if named { waitForName() }
+                if let heard, !heard.isEmpty { submit(heard) } else {
+                    // iOS may end it at once, for example during a call. Then don't ask again and again.
+                    if ContinuousClock.now - began < .seconds(1) { try? await Task.sleep(for: .seconds(1)) }
+                    if !Task.isCancelled { waitForName() }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 (hearing, level, state) = ("", 0, .resting)
-                guard named else { return tell(error.localizedDescription) }
+                guard named else {
+                    tell(error.localizedDescription)
+                    return waitForName()
+                }
                 misses += 1
-                guard misses < 4 else { return tell("I can't listen for my name now. Tap the button to talk. \(error.localizedDescription)") }
+                guard misses < 4 else {
+                    ear.close()
+                    return tell("I can't listen for my name now. Tap the button to talk. \(error.localizedDescription)")
+                }
                 try? await Task.sleep(for: .seconds(3))  // never again and again without a pause
                 if !Task.isCancelled { waitForName() }
             }
